@@ -1,6 +1,7 @@
 'use client'
 
-import { Phone, MessageCircle, Link2, Globe, GlobeLock, Bookmark, ArrowUpRight } from 'lucide-react'
+import { useState } from 'react'
+import { Phone, MessageCircle, Link2, Globe, GlobeLock, Bookmark, ArrowUpRight, Send } from 'lucide-react'
 import type { Lead } from '@/types'
 import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
@@ -9,6 +10,7 @@ import { OpportunityScore } from './OpportunityScore'
 import { StatusBadge } from './StatusBadge'
 import { linkLabel, whatsappUrl } from '@/lib/contact'
 import { cn } from '@/lib/utils'
+import { classificarSite, gerarMensagem, linkWhatsApp, normalizarTelefone } from '@/lib/mensagem'
 
 interface LeadCardProps {
   lead: Lead
@@ -20,6 +22,18 @@ interface LeadCardProps {
 // ficam na página de detalhes.
 export function LeadCard({ lead, onToggleSave, onViewDetails }: LeadCardProps) {
   const whatsapp = whatsappUrl(lead.phone)
+  const [mensagemTruncada, setMensagemTruncada] = useState(false)
+  const podeEnviarMensagem =
+    normalizarTelefone(lead.phone).tipo === 'movel' && classificarSite(lead.website) !== 'proprio'
+
+  // Gera no clique para sortear uma variação nova a cada abertura.
+  function abrirMensagem() {
+    const texto = gerarMensagem(lead)
+    const link = texto ? linkWhatsApp(lead.phone, texto) : null
+    if (!link) return
+    setMensagemTruncada(link.truncado)
+    window.open(link.url, '_blank', 'noopener,noreferrer')
+  }
 
   return (
     <Card className="flex flex-col gap-4 p-5 transition-shadow hover:shadow-sm">
@@ -86,6 +100,19 @@ export function LeadCard({ lead, onToggleSave, onViewDetails }: LeadCardProps) {
         )}
         {lead.status !== 'novo' && <StatusBadge status={lead.status} />}
       </div>
+
+      {podeEnviarMensagem && (
+        <div className="flex flex-col gap-1">
+          <Button variant="secondary" size="sm" fullWidth icon={<Send size={14} />} onClick={abrirMensagem}>
+            Enviar mensagem
+          </Button>
+          {mensagemTruncada && (
+            <p className="text-xs text-[var(--color-red-600)]">
+              A mensagem passou de 2000 caracteres e foi cortada. Revise antes de enviar.
+            </p>
+          )}
+        </div>
+      )}
 
       <div className="mt-auto flex items-center gap-2 border-t border-[var(--color-ink-100)] pt-4">
         <Button
