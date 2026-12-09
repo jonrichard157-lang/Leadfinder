@@ -2,7 +2,9 @@
 
 import { useState } from 'react'
 import { Phone, MessageCircle, Link2, Globe, GlobeLock, Bookmark, ArrowUpRight, Send } from 'lucide-react'
-import type { Lead } from '@/types'
+import type { Lead, LeadStatus } from '@/types'
+import { setLeadStatus } from '@/lib/services/leads'
+import { supabase } from '@/lib/supabase'
 import { Card } from '@/components/ui/Card'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
@@ -16,13 +18,18 @@ interface LeadCardProps {
   lead: Lead
   onToggleSave?: (id: string) => void
   onViewDetails?: (id: string) => void
+  /** Chamado quando o card muda o lead (ex.: vira "contatado" ao enviar mensagem). */
+  onLeadChange?: (previousId: string, lead: Lead) => void
 }
 
 // O card mostra só o necessário para entrar em contato; endereço, avaliações e anotações
 // ficam na página de detalhes.
-export function LeadCard({ lead, onToggleSave, onViewDetails }: LeadCardProps) {
+export function LeadCard({ lead, onToggleSave, onViewDetails, onLeadChange }: LeadCardProps) {
   const whatsapp = whatsappUrl(lead.phone)
   const [mensagemTruncada, setMensagemTruncada] = useState(false)
+  const [statusLocal, setStatusLocal] = useState<LeadStatus | null>(null)
+  const [erroStatus, setErroStatus] = useState<string | null>(null)
+  const status = statusLocal ?? lead.status
   const podeEnviarMensagem =
     normalizarTelefone(lead.phone).tipo === 'movel' && classificarSite(lead.website) !== 'proprio'
 
@@ -32,7 +39,27 @@ export function LeadCard({ lead, onToggleSave, onViewDetails }: LeadCardProps) {
     const link = texto ? linkWhatsApp(lead.phone, texto) : null
     if (!link) return
     setMensagemTruncada(link.truncado)
+    // Abre antes de qualquer await: senão o navegador bloqueia a nova aba.
     window.open(link.url, '_blank', 'noopener,noreferrer')
+    marcarContatado()
+  }
+
+  async function marcarContatado() {
+    if (status !== 'novo') return
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    if (!user) return
+    setStatusLocal('contatado')
+    setErroStatus(null)
+    const res = await setLeadStatus(user.id, lead, 'contatado', { onlyIfNovo: true })
+    if (res.error) {
+      setStatusLocal(null)
+      setErroStatus(`Mensagem aberta, mas o status não foi salvo: ${res.error}`)
+      return
+    }
+    setStatusLocal(res.lead.status)
+    onLeadChange?.(lead.id, res.lead)
   }
 
   return (
@@ -98,7 +125,7 @@ export function LeadCard({ lead, onToggleSave, onViewDetails }: LeadCardProps) {
             Sem website
           </Badge>
         )}
-        {lead.status !== 'novo' && <StatusBadge status={lead.status} />}
+        {status !== 'novo' && <StatusBadge status={status} />}
       </div>
 
       {podeEnviarMensagem && (
@@ -111,6 +138,7 @@ export function LeadCard({ lead, onToggleSave, onViewDetails }: LeadCardProps) {
               A mensagem passou de 2000 caracteres e foi cortada. Revise antes de enviar.
             </p>
           )}
+          {erroStatus && <p className="text-xs text-[var(--color-red-600)]">{erroStatus}</p>}
         </div>
       )}
 

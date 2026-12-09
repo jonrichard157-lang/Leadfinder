@@ -34,6 +34,7 @@ interface DbSavedLead {
   user_id: string
   lead_id: string
   status: LeadStatus
+  is_saved?: boolean // false: só acompanhado no funil, fora de "Salvos"
   notes: LeadNote[]
   created_at: string
   updated_at: string
@@ -55,7 +56,7 @@ function mapDbLeadToLead(dbLead: DbLead, savedLead?: DbSavedLead | null): Lead {
     reviewsCount: dbLead.reviews_count || 0,
     opportunityScore: dbLead.opportunity_score || 0,
     status: savedLead?.status || 'novo',
-    saved: Boolean(savedLead),
+    saved: Boolean(savedLead) && savedLead?.is_saved !== false,
     source: dbLead.source || 'google_places',
     foundAt: dbLead.created_at,
     notes: savedLead?.notes || [],
@@ -63,24 +64,37 @@ function mapDbLeadToLead(dbLead: DbLead, savedLead?: DbSavedLead | null): Lead {
 }
 
 /**
- * Busca todos os leads salvos por um usuário no Supabase.
+ * Leads que o usuário salvou de propósito (pasta "Salvos", Dashboard).
  */
-export async function getSavedLeads(userId: string): Promise<Lead[]> {
+export function getSavedLeads(userId: string): Promise<Lead[]> {
+  return fetchUserLeads(userId, true)
+}
+
+/**
+ * Todos os leads que o usuário acompanha: salvos e os que só estão no funil (ex.: contatados).
+ */
+export function getTrackedLeads(userId: string): Promise<Lead[]> {
+  return fetchUserLeads(userId, false)
+}
+
+async function fetchUserLeads(userId: string, onlySaved: boolean): Promise<Lead[]> {
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from('saved_leads')
       .select(`
         id,
         user_id,
         lead_id,
         status,
+        is_saved,
         notes,
         created_at,
         updated_at,
         leads (*)
       `)
       .eq('user_id', userId)
-      .order('created_at', { ascending: false })
+    if (onlySaved) query = query.eq('is_saved', true)
+    const { data, error } = await query.order('created_at', { ascending: false })
 
     if (error) {
       console.error('Erro ao buscar leads salvos:', error)
@@ -109,6 +123,7 @@ export async function getSavedLeadKeys(userId: string): Promise<Set<string>> {
     .from('saved_leads')
     .select('lead_id, leads(place_id)')
     .eq('user_id', userId)
+    .eq('is_saved', true)
 
   if (error) {
     console.error('Erro ao buscar leads salvos:', error)
@@ -192,14 +207,23 @@ export async function toggleSaveLead(
     // 2. Verifica se já está salvo pelo usuário
     const { data: existingSaved } = await supabase
       .from('saved_leads')
-      .select('id')
+      .select('id, is_saved, status')
       .eq('user_id', userId)
       .eq('lead_id', targetLeadId)
       .maybeSingle()
 
-    if (existingSaved) {
-      // Remove dos salvos
-      await supabase.from('saved_leads').delete().eq('id', existingSaved.id)
+    if (existingSaved && !existingSaved.is_saved) {
+      // Já estava no funil (ex.: contatado): só passa a aparecer em "Salvos".
+      const { error } = await supabase.from('saved_leads').update({ is_saved: true }).eq('id', existingSaved.id)
+      if (error) return { saved: false, lead, error: 'Não foi possível salvar o lead.' }
+      return { saved: true, lead: { ...lead, id: targetLeadId, saved: true } }
+    } else if (existingSaved) {
+      // Remove dos salvos. Se o lead já anda no funil, mantém o status e só tira de "Salvos".
+      if (existingSaved.status !== 'novo') {
+        await supabase.from('saved_leads').update({ is_saved: false }).eq('id', existingSaved.id)
+      } else {
+        await supabase.from('saved_leads').delete().eq('id', existingSaved.id)
+      }
       return { saved: false, lead: { ...lead, id: targetLeadId, saved: false } }
     } else {
       // Salva para o usuário. O trigger `enforce_lead_quota` conta o uso do mês
@@ -225,6 +249,67 @@ export async function toggleSaveLead(
   } catch (err) {
     console.error('Erro ao alternar salvamento de lead:', err)
     return { saved: lead.saved, lead, error: 'Não foi possível salvar o lead.' }
+  }
+}
+
+/**
+ * Define o status de um lead no funil sem salvá-lo em "Salvos".
+ * Se o usuário ainda não acompanhava o lead, cria o registro (conta na cota do plano).
+ * `onlyIfNovo`: não rebaixa um lead que já avançou (usado pelo "Enviar mensagem").
+ */
+export async function setLeadStatus(
+  userId: string,
+  lead: Lead,
+  status: LeadStatus,
+  { onlyIfNovo = false }: { onlyIfNovo?: boolean } = {}
+): Promise<{ lead: Lead; error?: string }> {
+  try {
+    const { data: catalogLead } = await supabase
+      .from('leads')
+      .select('id')
+      .eq(leadLookupColumn(lead.id), lead.id)
+      .maybeSingle()
+    if (!catalogLead) return { lead, error: 'Não foi possível atualizar o status. Refaça a busca.' }
+    const leadId: string = catalogLead.id
+
+    const { data: existing } = await supabase
+      .from('saved_leads')
+      .select('id, status, is_saved')
+      .eq('user_id', userId)
+      .eq('lead_id', leadId)
+      .maybeSingle()
+
+    if (existing) {
+      const saved = existing.is_saved !== false
+      if (onlyIfNovo && existing.status !== 'novo') {
+        return { lead: { ...lead, id: leadId, status: existing.status, saved } }
+      }
+      const { error } = await supabase
+        .from('saved_leads')
+        .update({ status, updated_at: new Date().toISOString() })
+        .eq('id', existing.id)
+      if (error) return { lead, error: 'Não foi possível atualizar o status.' }
+      return { lead: { ...lead, id: leadId, status, saved } }
+    }
+
+    const { error } = await supabase.from('saved_leads').insert({
+      user_id: userId,
+      lead_id: leadId,
+      status,
+      is_saved: false,
+      notes: lead.notes || [],
+    })
+    if (error) {
+      console.error('Erro ao registrar status do lead:', error)
+      return {
+        lead,
+        error: error.hint === 'lead_limit' ? error.message : 'Não foi possível atualizar o status.',
+      }
+    }
+    return { lead: { ...lead, id: leadId, status, saved: false } }
+  } catch (err) {
+    console.error('Erro inesperado ao definir status do lead:', err)
+    return { lead, error: 'Não foi possível atualizar o status.' }
   }
 }
 
