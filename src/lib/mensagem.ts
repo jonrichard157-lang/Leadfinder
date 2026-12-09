@@ -77,6 +77,15 @@ function sortear<T>(opcoes: readonly T[], random: Random): T {
   return opcoes[Math.min(Math.floor(random() * opcoes.length), opcoes.length - 1)]
 }
 
+// Primeiras palavras de nome que pedem artigo masculino ("o Consultório X").
+const MASCULINOS = ['consultório', 'consultorio', 'centro', 'instituto', 'espaço', 'espaco', 'estúdio', 'studio', 'núcleo', 'nucleo', 'grupo', 'dr', 'dr.']
+
+/** "o" ou "a" antes do nome da clínica. Na dúvida, "a" (de "a clínica"). */
+export function artigoDoNome(nome: string): 'o' | 'a' {
+  const primeira = nome.trim().split(/\s+/)[0]?.toLowerCase() ?? ''
+  return MASCULINOS.includes(primeira) ? 'o' : 'a'
+}
+
 function saudacao(agora: Date, random: Random): string {
   const h = agora.getHours()
   const periodo = h < 12 ? 'bom dia' : h < 18 ? 'boa tarde' : 'boa noite'
@@ -98,11 +107,12 @@ export function gerarMensagem(
 
   const cidade = lead.city
   const clinica = nomeCurto(lead.name)
+  const comArtigo = `${artigoDoNome(clinica)} ${clinica}`
   const abertura = sortear(
     [
-      `Pesquisei "dentista em ${cidade}" no Google. ${clinica} aparece no mapa`,
-      `Procurei "dentista em ${cidade}" no Google. ${clinica} aparece no mapa`,
-      `Fiz uma busca por "dentista em ${cidade}" no Google. ${clinica} está no mapa`,
+      `Pesquisei "dentista em ${cidade}" no Google e ${comArtigo} aparece no mapa`,
+      `Procurei "dentista em ${cidade}" no Google e ${comArtigo} aparece no mapa`,
+      `Fiz uma busca por "dentista em ${cidade}" no Google e ${comArtigo} está no mapa`,
     ],
     random
   )
@@ -122,7 +132,7 @@ export function gerarMensagem(
   } else {
     const rede = redeDoSite(lead.website!)!
     corpo =
-      `${abertura} e tem ${rede.nome}, mas não tem site próprio. ` +
+      `${abertura}, tem ${rede.nome}, mas não tem site próprio. ` +
       `${rede.artigo} ${rede.nome} serve quem já conhece a clínica; ` +
       'o site serve quem está procurando um dentista agora e não sabe o nome de vocês.'
   }
