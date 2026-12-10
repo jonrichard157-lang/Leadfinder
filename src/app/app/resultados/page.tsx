@@ -16,7 +16,9 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { LeadCard } from '@/components/leads/LeadCard'
 import { Button } from '@/components/ui/Button'
 import { useUser } from '@/hooks/useUser'
-import { getSavedLeadKeys, toggleSaveLead } from '@/lib/services/leads'
+import { toggleSaveLead } from '@/lib/services/leads'
+import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
+import { supabase } from '@/lib/supabase'
 import { readSearchCache, writeSearchCache } from '@/lib/searchCache'
 import { exportLeadsToCsv } from '@/lib/export'
 import type { Lead } from '@/types'
@@ -61,12 +63,16 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
 
   const userId = user?.id
 
-  // Resultado guardado: só atualiza "Salvo", que pode ter mudado na página de detalhes.
+  // Resultado guardado: atualiza "Salvo" e tira quem entrou em negociação desde a busca
+  // (os dois podem ter mudado na página de detalhes ou pelo "Enviar mensagem").
   useEffect(() => {
     if (!cached || !userId) return
     let active = true
-    getSavedLeadKeys(userId).then((keys) => {
-      if (active) setLeads((prev) => prev.map((l) => ({ ...l, saved: keys.has(l.id) })))
+    getFunnelPlaceIds(supabase, userId).then(({ emNegociacao, salvos }) => {
+      if (!active) return
+      setLeads((prev) =>
+        prev.filter((l) => !emNegociacao.has(l.id)).map((l) => ({ ...l, saved: salvos.has(l.id) }))
+      )
     })
     return () => {
       active = false

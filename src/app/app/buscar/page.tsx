@@ -46,6 +46,10 @@ export default function SearchLeadsPage() {
     if (filters.minRating > 0) searchParams.set('minRating', String(filters.minRating))
     if (filters.minReviews > 0) searchParams.set('minReviews', String(filters.minReviews))
 
+    // Identificador da busca: repetir os mesmos filtros faz uma busca nova (sem reaproveitar o
+    // cache da aba), que já pula as empresas em negociação. Voltar da página de detalhes mantém a URL.
+    searchParams.set('t', Date.now().toString(36))
+
     router.push(`/app/resultados?${searchParams.toString()}`)
   }
 
