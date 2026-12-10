@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { AGENT_GOOGLE_CALLS_PER_QUERY, agentAccessFor } from '@/lib/billing/catalog'
 import { normalizePlan, PlanSchema } from '@/lib/agent/plan'
 import { searchLocalPlaces } from '@/lib/services/search'
+import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
 import type { Lead, SearchFilters } from '@/types'
 
 /**
@@ -64,6 +65,9 @@ export async function POST(request: NextRequest) {
 
   try {
     // 2. Uma busca por consulta, em paralelo, com custo fixo por consulta.
+    //    Pula as empresas que o usuário já tem em negociação, para trazer outras.
+    const funil = await getFunnelPlaceIds(supabase, user.id)
+    const excludeIds = funil.emNegociacao
     const results = await Promise.allSettled(
       plan.consultas.map((q) => {
         const filters: SearchFilters = {
@@ -74,7 +78,7 @@ export async function POST(request: NextRequest) {
           minRating: plan.sinais.notaMinima,
           minReviews: plan.sinais.minAvaliacoes,
         }
-        return searchLocalPlaces(filters, { maxRequests: AGENT_GOOGLE_CALLS_PER_QUERY })
+        return searchLocalPlaces(filters, { maxRequests: AGENT_GOOGLE_CALLS_PER_QUERY, excludeIds })
       })
     )
 
@@ -134,21 +138,11 @@ export async function POST(request: NextRequest) {
       .single()
     if (searchError) console.warn('Agente: erro ao salvar o histórico:', searchError)
 
-    // 5. Marca os que o usuário já salvou.
-    const { data: saved } = await supabase
-      .from('saved_leads')
-      .select('leads(place_id)')
-      .eq('user_id', user.id)
-    const savedIds = new Set(
-      ((saved ?? []) as unknown as { leads: { place_id: string | null } | null }[])
-        .map((r) => r.leads?.place_id)
-        .filter(Boolean) as string[]
-    )
-
+    // 5. Marca os salvos (os em negociação já foram pulados na busca).
     return NextResponse.json({
       searchId: search?.id ?? crypto.randomUUID(),
       resumo: plan.resumo,
-      leads: leads.map((l) => ({ ...l, saved: savedIds.has(l.id) })),
+      leads: leads.map((l) => ({ ...l, saved: funil.salvos.has(l.id) })),
       partial: failed.length > 0,
     })
   } catch (err) {

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { searchLocalPlaces } from '@/lib/services/search'
+import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
 import type { SearchFilters, Lead } from '@/types'
 
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
@@ -13,11 +14,6 @@ function clamp(value: unknown, min: number, max: number, fallback: number): numb
 function text(value: unknown, fallback: string, maxLength: number): string {
   const s = typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
   return s || fallback
-}
-
-interface SavedLeadRef {
-  lead_id: string | null
-  leads: { place_id: string | null } | null
 }
 
 export async function POST(request: NextRequest) {
@@ -55,7 +51,10 @@ export async function POST(request: NextRequest) {
     }
 
     // 1. Busca leads através do provedor (Google Places API / Gerador Contextual)
-    const rawLeads: Lead[] = await searchLocalPlaces(filters)
+    //    Pula as empresas que o usuário já tem em negociação, para trazer outras.
+    const funil = await getFunnelPlaceIds(supabase, user.id)
+    const excludeIds = funil.emNegociacao
+    const rawLeads: Lead[] = await searchLocalPlaces(filters, { excludeIds })
 
     // 2. Armazena/Atualiza em cache no Supabase (tabela `leads`) para reutilização
     const leadsToUpsert = rawLeads.map((l) => ({
@@ -104,24 +103,8 @@ export async function POST(request: NextRequest) {
       console.warn('Erro ao salvar histórico de busca:', searchHistoryErr)
     }
 
-    // 4. Cruza com os leads já salvos pelo usuário para marcar `saved: true/false`
-    const { data: savedRecords } = await supabase
-      .from('saved_leads')
-      .select('lead_id, leads(place_id)')
-      .eq('user_id', user.id)
-
-    const savedPlaceIds = new Set<string>()
-    if (savedRecords) {
-      ;(savedRecords as unknown as SavedLeadRef[]).forEach((r) => {
-        if (r.leads?.place_id) savedPlaceIds.add(r.leads.place_id)
-        if (r.lead_id) savedPlaceIds.add(r.lead_id)
-      })
-    }
-
-    const finalLeads: Lead[] = rawLeads.map((l) => ({
-      ...l,
-      saved: savedPlaceIds.has(l.id),
-    }))
+    // 4. Marca os salvos (os em negociação já foram pulados na busca).
+    const finalLeads: Lead[] = rawLeads.map((l) => ({ ...l, saved: funil.salvos.has(l.id) }))
 
     return NextResponse.json({
       success: true,

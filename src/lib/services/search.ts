@@ -157,13 +157,13 @@ function quadrants(center: LatLng, radiusKm: number): Rectangle[] {
  */
 export async function searchLocalPlaces(
   filters: SearchFilters,
-  options: { maxRequests?: number } = {}
+  options: { maxRequests?: number; excludeIds?: Set<string> } = {}
 ): Promise<Lead[]> {
   const apiKey = process.env.GOOGLE_PLACES_API_KEY
 
   if (!apiKey) {
     if (process.env.NODE_ENV !== 'production') {
-      return generateContextualLeads(filters)
+      return generateContextualLeads(filters).filter((l) => !options.excludeIds?.has(l.id))
     }
     throw new Error('Busca indisponível: a chave da Google Places API não está configurada.')
   }
@@ -187,6 +187,8 @@ export async function searchLocalPlaces(
         seenIds.add(p.id)
       }
       if (p.location) points.push(p.location)
+      // Já vista pelo usuário (ou no funil dele): não conta para os 20, a busca segue procurando.
+      if (p.id && options.excludeIds?.has(`gp_${p.id}`)) continue
 
       const lead = toLead(p, filters, city, state)
       if (leads.length < TARGET_RESULTS && matchesFilters(lead, filters)) leads.push(lead)

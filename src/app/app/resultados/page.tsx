@@ -250,10 +250,10 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
           <div className="rounded-xl border border-dashed border-[var(--color-ink-200)] py-16 text-center">
             <Building2 size={36} className="mx-auto text-[var(--color-ink-400)]" />
             <p className="mt-3 font-medium text-[var(--color-ink-700)]">
-              Nenhuma empresa encontrada com os filtros atuais
+              Nenhuma empresa nova encontrada com os filtros atuais
             </p>
             <p className="mt-1 text-sm text-[var(--color-ink-500)]">
-              Tente aumentar o raio de busca ou remover a restrição de avaliação mínima.
+              Empresas que você já contatou ou está negociando não aparecem de novo. Tente aumentar o raio, buscar outro bairro ou cidade, ou remover a avaliação mínima.
             </p>
             <div className="mt-6">
               <Button size="sm" onClick={() => router.push('/app/buscar')}>
