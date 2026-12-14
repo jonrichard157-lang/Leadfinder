@@ -77,9 +77,10 @@ function parseLocation(locationString: string): { city: string; state: string } 
 }
 
 // Cada requisição à Text Search é cobrada pelo Google (SKU Enterprise, por causa de telefone,
-// site e avaliações) e traz até 20 empresas. MAX_REQUESTS limita o custo de uma busca.
+// site e avaliações) e traz até 20 empresas. MAX_REQUESTS limita o custo de uma busca; só é
+// atingido quando os filtros e os leads já trabalhados descartam muitas empresas.
 const TARGET_RESULTS = 20
-const MAX_REQUESTS = 6
+const MAX_REQUESTS = 10
 const FIELD_MASK = [
   'places.id',
   'places.displayName',
@@ -163,7 +164,7 @@ export async function searchLocalPlaces(
 
   if (!apiKey) {
     if (process.env.NODE_ENV !== 'production') {
-      return generateContextualLeads(filters).filter((l) => !options.excludeIds?.has(l.id))
+      return generateContextualLeads(filters, options.excludeIds)
     }
     throw new Error('Busca indisponível: a chave da Google Places API não está configurada.')
   }
@@ -209,19 +210,29 @@ export async function searchLocalPlaces(
     if (!pageToken) break
   }
 
-  // 2. O filtro "sem site" e a exigência de contato descartam boa parte das empresas. Se ainda
-  //    faltam resultados, busca região por região ao redor do centro encontrado (raio do filtro),
-  //    parando assim que atingir TARGET_RESULTS.
+  // 2. O filtro "sem site", a exigência de contato e os leads já trabalhados pelo usuário
+  //    descartam boa parte das empresas. Se ainda faltam resultados, busca nas quatro regiões
+  //    ao redor do centro encontrado (raio do filtro). Faz rodadas: 1ª página de cada região,
+  //    depois a 2ª, depois a 3ª, para espalhar a busca e achar empresas novas mais rápido.
   if (!hasEnough() && points.length > 0) {
     const center = {
       latitude: median(points.map((p) => p.latitude)),
       longitude: median(points.map((p) => p.longitude)),
     }
-    for (const locationRestriction of quadrants(center, filters.radiusKm)) {
-      if (hasEnough()) break
-      const result = await fetchTextSearchPage(apiKey, { textQuery: categoryQuery, locationRestriction })
-      requests++
-      collect(result.places)
+    let regions = quadrants(center, filters.radiusKm).map((locationRestriction) => ({
+      query: { textQuery: categoryQuery, locationRestriction } as TextSearchQuery,
+      pageToken: undefined as string | undefined,
+    }))
+    for (let page = 0; page < 3 && regions.length > 0 && !hasEnough(); page++) {
+      const next: typeof regions = []
+      for (const region of regions) {
+        if (hasEnough()) break
+        const result = await fetchTextSearchPage(apiKey, region.query, region.pageToken)
+        requests++
+        collect(result.places)
+        if (result.nextPageToken) next.push({ ...region, pageToken: result.nextPageToken })
+      }
+      regions = next
     }
   }
 
@@ -272,7 +283,7 @@ function matchesFilters(lead: Lead, filters: SearchFilters): boolean {
  * Gerador de leads contextuais realistas para qualquer cidade/nicho do Brasil
  * quando em modo de desenvolvimento ou sem chave do Google.
  */
-function generateContextualLeads(filters: SearchFilters): Lead[] {
+function generateContextualLeads(filters: SearchFilters, excludeIds?: Set<string>): Lead[] {
   const { city, state } = parseLocation(filters.location || 'Curitiba, PR')
   const baseCategory =
     filters.category && filters.category !== 'Todas as categorias'
@@ -348,6 +359,9 @@ function generateContextualLeads(filters: SearchFilters): Lead[] {
     }
   })
 
-  return generated.filter((lead) => matchesFilters(lead, filters)).slice(0, TARGET_RESULTS)
+  // Exclui antes de cortar nos 20, para os já trabalhados serem substituídos por outros.
+  return generated
+    .filter((lead) => !excludeIds?.has(lead.id) && matchesFilters(lead, filters))
+    .slice(0, TARGET_RESULTS)
 }
 
