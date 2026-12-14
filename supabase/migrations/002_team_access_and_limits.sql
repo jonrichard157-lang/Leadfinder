@@ -1,6 +1,6 @@
 -- ==============================================================================
 -- ORBELEAD — ACESSO DA EQUIPE E LIMITES DE PLANO
--- Execute no SQL Editor do Supabase depois do schema.sql.
+-- Execute no SQL Editor do Supabase depois do 001_initial_schema.sql.
 -- Pode ser executado mais de uma vez sem efeitos colaterais.
 -- ==============================================================================
 

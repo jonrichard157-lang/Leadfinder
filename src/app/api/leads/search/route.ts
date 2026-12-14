@@ -1,11 +1,15 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { searchLocalPlaces } from '@/lib/services/search'
-import type { SearchFilters, Lead } from '@/types'
+import { parseSearchFilters } from '@/lib/validation/search'
+import type { Json } from '@/types/database'
+import type { Lead } from '@/types'
 
-interface SavedLeadRef {
-  lead_id: string | null
-  leads: { place_id: string | null } | null
+// Erros do banco que podem ser mostrados ao usuário como estão (mensagens escritas por nós).
+const USER_FACING_HINTS: Record<string, number> = {
+  search_limit: 403,
+  rate_limit: 429,
 }
 
 export async function POST(request: NextRequest) {
@@ -22,86 +26,88 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Consome uma busca da cota do plano antes de chamar o Google (equipe e planos pagos são ilimitados).
+    // 1. Valida os filtros antes de gastar cota.
+    let body: unknown
+    try {
+      body = await request.json()
+    } catch {
+      return NextResponse.json({ error: 'Requisição inválida.' }, { status: 400 })
+    }
+    const parsed = parseSearchFilters(body)
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 })
+    }
+    const filters = parsed.filters
+
+    // Criado antes de consumir a cota: sem a service role configurada, falha sem gastar a busca.
+    const admin = createAdminClient()
+
+    // 2. Consome uma busca da cota (e do limite de frequência) antes de chamar o Google.
     const { error: quotaError } = await supabase.rpc('consume_search')
     if (quotaError) {
-      if (quotaError.hint === 'search_limit') {
-        return NextResponse.json({ error: quotaError.message }, { status: 403 })
+      const status = quotaError.hint ? USER_FACING_HINTS[quotaError.hint] : undefined
+      if (status) {
+        return NextResponse.json({ error: quotaError.message }, { status })
       }
-      throw new Error(`Falha ao verificar a cota de buscas: ${quotaError.message}`)
+      console.error('Falha ao verificar a cota de buscas:', quotaError)
+      return NextResponse.json({ error: 'Não foi possível verificar sua cota. Tente novamente.' }, { status: 500 })
     }
 
-    const body = await request.json()
-    const filters: SearchFilters = {
-      location: body.location || 'Curitiba, PR',
-      category: body.category || 'Todas as categorias',
-      radiusKm: Number(body.radiusKm) || 10,
-      onlyWithoutWebsite: body.onlyWithoutWebsite !== false,
-      minRating: Number(body.minRating) || 0,
-      minReviews: Number(body.minReviews) || 0,
-    }
-
-    // 1. Busca leads através do provedor (Google Places API / Gerador Contextual)
-    const rawLeads: Lead[] = await searchLocalPlaces(filters)
-
-    // 2. Armazena/Atualiza em cache no Supabase (tabela `leads`) para reutilização
-    const leadsToUpsert = rawLeads.map((l) => ({
-      place_id: l.id,
-      name: l.name,
-      category: l.category,
-      address: l.address,
-      city: l.city,
-      state: l.state,
-      phone: l.phone || null,
-      has_website: l.hasWebsite,
-      website: l.website || null,
-      rating: l.rating,
-      reviews_count: l.reviewsCount,
-      opportunity_score: l.opportunityScore,
-      source: l.source,
-    }))
-
-    // ignoreDuplicates: a RLS de `leads` só permite INSERT, então um upsert que tentasse
-    // atualizar linhas existentes falharia o lote inteiro.
-    if (leadsToUpsert.length > 0) {
-      const { error: upsertError } = await supabase
-        .from('leads')
-        .upsert(leadsToUpsert, { onConflict: 'place_id', ignoreDuplicates: true })
-
-      if (upsertError) {
-        console.warn('Erro ao salvar leads em cache:', upsertError)
-      }
-    }
-
-    // 3. Registra a busca no histórico de buscas do usuário
+    // 3. Busca no provedor. Se falhar, devolve a busca ao usuário.
+    let rawLeads: Lead[]
     try {
-      await supabase.from('searches').insert({
-        user_id: user.id,
-        filters,
-        results_count: rawLeads.length,
-      })
-    } catch (searchHistoryErr) {
-      console.warn('Erro ao salvar histórico de busca:', searchHistoryErr)
+      rawLeads = await searchLocalPlaces(filters)
+    } catch (providerErr) {
+      const { error: refundError } = await admin.rpc('refund_search', { p_user: user.id })
+      if (refundError) console.error('Falha ao devolver a busca:', refundError)
+      throw providerErr
     }
 
-    // 4. Cruza com os leads já salvos pelo usuário para marcar `saved: true/false`
+    // 4. Grava/atualiza o catálogo compartilhado. Só o servidor escreve em `leads`
+    //    (migração 004), então os dados vêm sempre do provedor, nunca do navegador.
+    if (rawLeads.length > 0) {
+      const { error: upsertError } = await admin.from('leads').upsert(
+        rawLeads.map((l) => ({
+          place_id: l.id,
+          name: l.name,
+          category: l.category,
+          address: l.address,
+          city: l.city,
+          state: l.state,
+          phone: l.phone || null,
+          has_website: l.hasWebsite,
+          website: l.website || null,
+          rating: l.rating,
+          reviews_count: l.reviewsCount,
+          opportunity_score: l.opportunityScore,
+          source: l.source,
+        })),
+        { onConflict: 'place_id' }
+      )
+      if (upsertError) console.error('Erro ao salvar leads no catálogo:', upsertError)
+    }
+
+    // 5. Histórico de buscas do usuário.
+    const { error: historyError } = await supabase.from('searches').insert({
+      user_id: user.id,
+      filters: filters as unknown as Json,
+      results_count: rawLeads.length,
+    })
+    if (historyError) console.warn('Erro ao salvar histórico de busca:', historyError)
+
+    // 6. Marca os leads que o usuário já salvou.
     const { data: savedRecords } = await supabase
       .from('saved_leads')
       .select('lead_id, leads(place_id)')
       .eq('user_id', user.id)
 
     const savedPlaceIds = new Set<string>()
-    if (savedRecords) {
-      ;(savedRecords as unknown as SavedLeadRef[]).forEach((r) => {
-        if (r.leads?.place_id) savedPlaceIds.add(r.leads.place_id)
-        if (r.lead_id) savedPlaceIds.add(r.lead_id)
-      })
+    for (const r of savedRecords ?? []) {
+      if (r.leads?.place_id) savedPlaceIds.add(r.leads.place_id)
+      if (r.lead_id) savedPlaceIds.add(r.lead_id)
     }
 
-    const finalLeads: Lead[] = rawLeads.map((l) => ({
-      ...l,
-      saved: savedPlaceIds.has(l.id),
-    }))
+    const finalLeads: Lead[] = rawLeads.map((l) => ({ ...l, saved: savedPlaceIds.has(l.id) }))
 
     return NextResponse.json({
       success: true,
@@ -111,8 +117,13 @@ export async function POST(request: NextRequest) {
     })
   } catch (err: unknown) {
     console.error('Erro na API de busca de leads:', err)
-    const message = err instanceof Error ? err.message : 'Erro interno do servidor.'
+    // Mensagens do provedor de busca já são escritas para o usuário; o resto vira genérico.
+    const message =
+      err instanceof Error && err.message.startsWith('Não foi possível consultar o Google')
+        ? err.message
+        : err instanceof Error && err.message.startsWith('Busca indisponível')
+          ? err.message
+          : 'Erro interno ao realizar a busca. Tente novamente.'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
-

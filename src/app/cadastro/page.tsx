@@ -28,6 +28,7 @@ export default function SignupPage() {
         email,
         password,
         options: {
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=/app`,
           data: {
             full_name: name,
           },

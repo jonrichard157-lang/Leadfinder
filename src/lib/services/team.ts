@@ -40,13 +40,13 @@ export async function redeemTeamCode(code: string): Promise<{ ok: boolean; messa
     return { ok: false, message: 'Não foi possível verificar o código. Tente novamente.' }
   }
 
-  return data as { ok: boolean; message: string }
+  return data as unknown as { ok: boolean; message: string }
 }
 
 export async function getTeamOverview(): Promise<{ codes: TeamCode[]; members: TeamMember[] }> {
   const { data, error } = await supabase.rpc('team_overview')
   if (error) throw new Error(error.message)
-  return data as { codes: TeamCode[]; members: TeamMember[] }
+  return data as unknown as { codes: TeamCode[]; members: TeamMember[] }
 }
 
 export async function createTeamCode(
@@ -60,7 +60,7 @@ export async function createTeamCode(
     p_valid_days: validDays,
   })
   if (error) throw new Error(error.message)
-  return data as CreatedTeamCode
+  return data as unknown as CreatedTeamCode
 }
 
 export async function revokeTeamCode(codeId: string): Promise<void> {

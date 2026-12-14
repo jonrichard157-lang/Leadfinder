@@ -21,7 +21,7 @@ export default function PasswordRecoveryPage() {
 
     try {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/app/configuracoes`,
+        redirectTo: `${window.location.origin}/auth/callback?next=/redefinir-senha`,
       })
 
       if (resetError) {

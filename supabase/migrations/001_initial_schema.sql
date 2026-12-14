@@ -1,7 +1,7 @@
 -- ==============================================================================
 -- ORBELEAD — DATABASE SCHEMA & RLS POLICIES (SUPABASE)
 -- Execute este script no SQL Editor do seu projeto Supabase.
--- Depois, execute os arquivos de supabase/migrations/ em ordem.
+-- Primeiro arquivo das migrações: execute os demais de supabase/migrations/ em ordem.
 -- ==============================================================================
 
 -- 1. TABELA DE PERFIS DE USUÁRIOS (PROFILES)

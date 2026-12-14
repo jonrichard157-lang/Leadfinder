@@ -1,5 +1,6 @@
 import { supabase } from '@/lib/supabase'
 import type { Lead, LeadNote, LeadStatus, DashboardStats } from '@/types'
+import type { Json } from '@/types/database'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -146,7 +147,7 @@ export async function getLeadById(leadId: string, userId?: string): Promise<Lead
           .maybeSingle()
 
         if (savedData) {
-          savedRecord = savedData as DbSavedLead
+          savedRecord = savedData as unknown as DbSavedLead
         }
       }
 
@@ -171,45 +172,24 @@ export async function toggleSaveLead(
   lead: Lead
 ): Promise<{ saved: boolean; lead: Lead; error?: string }> {
   try {
-    // 1. Garante que o lead exista na tabela `leads`
-    let targetLeadId = lead.id
-
-    const { data: existingLead } = await supabase
+    // 1. Localiza o lead no catálogo. Quem grava em `leads` é só a API de busca (servidor),
+    //    então o navegador nunca envia dados de empresa — apenas referencia um lead existente.
+    const { data: existingLead, error: lookupError } = await supabase
       .from('leads')
       .select('id')
       .eq(leadLookupColumn(lead.id), lead.id)
       .maybeSingle()
 
-    if (!existingLead) {
-      const { data: newLead, error: insertLeadError } = await supabase
-        .from('leads')
-        .insert({
-          place_id: lead.id,
-          name: lead.name,
-          category: lead.category,
-          address: lead.address,
-          city: lead.city,
-          state: lead.state,
-          phone: lead.phone || null,
-          has_website: lead.hasWebsite,
-          website: lead.website || null,
-          rating: lead.rating,
-          reviews_count: lead.reviewsCount,
-          opportunity_score: lead.opportunityScore,
-          source: lead.source || 'google_places',
-        })
-        .select()
-        .single()
-
-      if (insertLeadError || !newLead) {
-        console.error('Erro ao inserir lead no banco:', insertLeadError)
-        return { saved: lead.saved, lead, error: 'Não foi possível salvar o lead.' }
+    if (lookupError || !existingLead) {
+      console.error('Lead não encontrado no catálogo:', lookupError)
+      return {
+        saved: lead.saved,
+        lead,
+        error: 'Não foi possível salvar o lead. Refaça a busca e tente novamente.',
       }
-
-      targetLeadId = newLead.id
-    } else {
-      targetLeadId = existingLead.id
     }
+
+    const targetLeadId = existingLead.id
 
     // 2. Verifica se já está salvo pelo usuário
     const { data: existingSaved } = await supabase
@@ -230,7 +210,7 @@ export async function toggleSaveLead(
         user_id: userId,
         lead_id: targetLeadId,
         status: lead.status || 'novo',
-        notes: lead.notes || [],
+        notes: (lead.notes || []) as unknown as Json,
       })
 
       if (saveError) {
@@ -306,7 +286,7 @@ export async function addLeadNote(
       return [newNote]
     }
 
-    const currentNotes: LeadNote[] = Array.isArray(savedRecord.notes) ? savedRecord.notes : []
+    const currentNotes: LeadNote[] = Array.isArray(savedRecord.notes) ? (savedRecord.notes as unknown as LeadNote[]) : []
     const newNote: LeadNote = {
       id: crypto.randomUUID(),
       content,
@@ -318,7 +298,7 @@ export async function addLeadNote(
     const { error: updateErr } = await supabase
       .from('saved_leads')
       .update({
-        notes: updatedNotes,
+        notes: updatedNotes as unknown as Json,
         updated_at: new Date().toISOString(),
       })
       .eq('id', savedRecord.id)

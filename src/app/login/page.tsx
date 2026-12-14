@@ -8,16 +8,21 @@ import { AuthLayout } from '@/components/layout/AuthLayout'
 import { Input, Label } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import { supabase } from '@/lib/supabase'
+import { safeRedirectPath } from '@/lib/safeRedirect'
 
 function LoginForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const redirectPath = searchParams.get('redirect') || '/app'
+  const redirectPath = safeRedirectPath(searchParams.get('redirect'))
 
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    searchParams.get('error') === 'link_invalido'
+      ? 'O link do e-mail expirou ou já foi usado. Entre com sua senha ou solicite um novo link.'
+      : null
+  )
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
