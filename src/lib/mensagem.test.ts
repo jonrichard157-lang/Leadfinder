@@ -8,6 +8,7 @@ import {
   normalizarTelefone,
   perfilDoNicho,
 } from './mensagem'
+import { CATEGORIES } from '@/mocks/leads'
 
 const manha = new Date(2026, 11, 9, 9, 0)
 const tarde = new Date(2026, 11, 9, 15, 0)
@@ -137,6 +138,20 @@ describe('perfilDoNicho', () => {
       'Salão de Beleza': 'salão de beleza',
     }
     for (const [cat, busca] of Object.entries(esperado)) expect(perfilDoNicho(cat).busca).toBe(busca)
+  })
+  it('todo nicho da busca tem mensagem própria', () => {
+    const genericos = CATEGORIES.filter((c) => c !== 'Todas as categorias').filter((c) =>
+      perfilDoNicho(c).falta[0].includes('como entrar em contato')
+    )
+    expect(genericos).toEqual([])
+  })
+  it('casos que se confundem por palavra-chave', () => {
+    expect(perfilDoNicho('Clínica Veterinária').busca).toBe('clínica veterinária')
+    expect(perfilDoNicho('Estética Automotiva').busca).toBe('lava jato')
+    expect(perfilDoNicho('Clínica Oftalmológica').busca).toBe('oftalmologista')
+    expect(perfilDoNicho('Imobiliária').busca).toBe('imobiliária')
+    expect(perfilDoNicho('Academia').busca).toBe('academia')
+    expect(perfilDoNicho('Clínica de Estética').busca).toBe('clínica de estética')
   })
   it('categoria desconhecida usa a própria categoria', () => {
     expect(perfilDoNicho('Floricultura').busca).toBe('floricultura')

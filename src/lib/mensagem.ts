@@ -121,22 +121,65 @@ function perfil(
 
 // Ordem importa: o primeiro grupo com palavra-chave contida na categoria vence.
 const NICHOS: { chaves: string[]; perfil: PerfilNicho }[] = [
+  // Saúde: os mais específicos vêm antes do grupo genérico de clínicas.
   {
     chaves: ['odonto', 'dentist', 'dental', 'ortodont', 'implante'],
     perfil: perfil('dentista', 'os tratamentos, a equipe nem os convênios aceitos', 'um dentista', 'a clínica'),
+  },
+  {
+    chaves: ['oftalmo', 'olhos', 'oculista'],
+    perfil: perfil('oftalmologista', 'os exames, os médicos nem os convênios aceitos', 'um oftalmologista', 'a clínica'),
+  },
+  {
+    chaves: ['dermato'],
+    perfil: perfil('dermatologista', 'os tratamentos, os médicos nem os convênios aceitos', 'um dermatologista', 'a clínica'),
+  },
+  {
+    chaves: ['ortoped'],
+    perfil: perfil('ortopedista', 'as especialidades, os médicos nem os convênios aceitos', 'um ortopedista', 'a clínica'),
   },
   {
     chaves: ['fisioterap', 'quiroprax', 'osteopat'],
     perfil: perfil('fisioterapia', 'os tratamentos, os profissionais nem os convênios aceitos', 'fisioterapia', 'a clínica'),
   },
   {
-    chaves: ['estética', 'estetica', 'depila', 'dermato'],
+    chaves: ['psicólog', 'psicolog', 'psicoterap'],
+    perfil: perfil('psicólogo', 'as abordagens, os valores nem como agendar uma sessão', 'um psicólogo', 'o consultório'),
+  },
+  {
+    chaves: ['nutricion', 'nutrólog', 'nutrolog'],
+    perfil: perfil('nutricionista', 'os atendimentos, os valores nem como agendar uma consulta', 'um nutricionista', 'o consultório'),
+  },
+  {
+    chaves: ['fonoaudi'],
+    perfil: perfil('fonoaudiólogo', 'os atendimentos, os convênios nem como agendar uma avaliação', 'um fonoaudiólogo', 'a clínica'),
+  },
+  {
+    chaves: ['veterin'],
+    perfil: perfil('clínica veterinária', 'os serviços, o horário de atendimento nem como agendar uma consulta', 'um veterinário', 'a clínica'),
+  },
+  // Antes de "estética": "estética automotiva" é lava-rápido.
+  {
+    chaves: ['lava jato', 'lava-jato', 'lava rápido', 'lava-rápido', 'estética automotiva', 'estetica automotiva'],
+    perfil: perfil('lava jato', 'os serviços, os preços nem como agendar uma lavagem', 'onde lavar o carro', 'o lava jato'),
+  },
+  {
+    chaves: ['cirurgia plástica', 'cirurgia plastica', 'cirurgião plástico', 'cirurgiao plastico'],
+    perfil: perfil('cirurgião plástico', 'os procedimentos, os resultados nem como agendar uma avaliação', 'um cirurgião plástico', 'a clínica'),
+  },
+  {
+    chaves: ['estética', 'estetica', 'depila', 'harmoniza', 'botox', 'laser'],
     perfil: perfil('clínica de estética', 'os procedimentos, os resultados nem os valores', 'um procedimento estético', 'a clínica'),
   },
   {
-    chaves: ['psicólog', 'psicolog', 'terapia', 'nutricion', 'médic', 'medic', 'clínica', 'clinica', 'consultório', 'consultorio', 'saúde', 'saude'],
+    chaves: ['médic', 'medic', 'clínica', 'clinica', 'consultório', 'consultorio', 'saúde', 'saude', 'terapia'],
     perfil: perfil('clínica', 'as especialidades, os profissionais nem os convênios aceitos', 'atendimento', 'a clínica'),
   },
+  {
+    chaves: ['ótica', 'otica'],
+    perfil: perfil('ótica', 'os modelos, as marcas nem os preços', 'uma ótica', 'a loja'),
+  },
+  // Corpo e bem-estar
   {
     chaves: ['pilates'],
     perfil: perfil('pilates', 'as modalidades, os horários nem os planos', 'um estúdio de pilates', 'o estúdio'),
@@ -150,6 +193,11 @@ const NICHOS: { chaves: string[]; perfil: PerfilNicho }[] = [
     perfil: perfil('academia', 'as modalidades, os horários nem os planos', 'uma academia', 'a academia'),
   },
   {
+    chaves: ['tatua', 'tattoo'],
+    perfil: perfil('estúdio de tatuagem', 'os trabalhos, os tatuadores nem como pedir um orçamento', 'um tatuador', 'o estúdio'),
+  },
+  // Serviços profissionais
+  {
     chaves: ['advoca', 'advogad', 'jurídic', 'juridic'],
     perfil: perfil('advogado', 'as áreas de atuação, a equipe nem como agendar uma consulta', 'um advogado', 'o escritório'),
   },
@@ -158,9 +206,40 @@ const NICHOS: { chaves: string[]; perfil: PerfilNicho }[] = [
     perfil: perfil('contador', 'os serviços, a equipe nem como pedir um orçamento', 'um contador', 'o escritório'),
   },
   {
-    chaves: ['pet', 'veterin', 'banho e tosa', 'animal'],
+    chaves: ['imobili'],
+    perfil: perfil('imobiliária', 'os imóveis disponíveis, os corretores nem como agendar uma visita', 'um imóvel', 'a imobiliária'),
+  },
+  {
+    chaves: ['seguro'],
+    perfil: perfil('corretora de seguros', 'os seguros oferecidos, as seguradoras nem como pedir uma cotação', 'um seguro', 'a corretora'),
+  },
+  {
+    chaves: ['arquitet', 'design de interiores'],
+    perfil: perfil('arquiteto', 'os projetos já feitos, os serviços nem como pedir um orçamento', 'um arquiteto', 'o escritório'),
+  },
+  {
+    chaves: ['fotógraf', 'fotograf'],
+    perfil: perfil('fotógrafo', 'os trabalhos, os pacotes nem como pedir um orçamento', 'um fotógrafo', 'o estúdio'),
+  },
+  // Educação
+  {
+    chaves: ['autoescola', 'auto escola', 'cfc'],
+    perfil: perfil('autoescola', 'as categorias, os pacotes nem como fazer a matrícula', 'uma autoescola', 'a autoescola'),
+  },
+  {
+    chaves: ['idioma', 'inglês', 'ingles', 'espanhol'],
+    perfil: perfil('escola de inglês', 'os cursos, os horários nem como fazer a matrícula', 'um curso de idiomas', 'a escola'),
+  },
+  {
+    chaves: ['escola infantil', 'educação infantil', 'educacao infantil', 'berçário', 'bercario', 'creche'],
+    perfil: perfil('escola infantil', 'a estrutura, a proposta pedagógica nem como agendar uma visita', 'uma escola para o filho', 'a escola'),
+  },
+  // Pets
+  {
+    chaves: ['pet', 'banho e tosa', 'animal'],
     perfil: perfil('pet shop', 'os serviços, os preços de banho e tosa nem como agendar', 'um pet shop', 'a loja'),
   },
+  // Beleza
   {
     chaves: ['barbear', 'barber'],
     perfil: perfil('barbearia', 'os serviços, os preços nem como agendar um horário', 'uma barbearia', 'a barbearia'),
@@ -169,20 +248,68 @@ const NICHOS: { chaves: string[]; perfil: PerfilNicho }[] = [
     chaves: ['salão', 'salao', 'cabeleire', 'beleza', 'manicure', 'unha', 'sobrancelha', 'cílios', 'cilios'],
     perfil: perfil('salão de beleza', 'os serviços, os preços nem como agendar um horário', 'um salão', 'o salão'),
   },
+  // Automotivo
   {
     chaves: ['oficina', 'mecânic', 'mecanic', 'auto center', 'funilaria', 'automotiv', 'borracharia'],
     perfil: perfil('oficina mecânica', 'os serviços, as marcas atendidas nem como pedir um orçamento', 'uma oficina', 'a oficina'),
   },
+  // Casa e obra
   {
-    chaves: ['constru', 'reforma', 'engenharia', 'arquitet', 'empreiteir', 'pedreiro'],
+    chaves: ['solar', 'fotovolt'],
+    perfil: perfil('energia solar', 'os projetos instalados, a economia na conta nem como pedir um orçamento', 'energia solar', 'a empresa'),
+  },
+  {
+    chaves: ['planejad', 'marcenaria', 'marceneiro'],
+    perfil: perfil('móveis planejados', 'os projetos já feitos, os acabamentos nem como pedir um orçamento', 'móveis planejados', 'a empresa'),
+  },
+  {
+    chaves: ['marmor', 'granito'],
+    perfil: perfil('marmoraria', 'os materiais, os trabalhos já feitos nem como pedir um orçamento', 'uma marmoraria', 'a marmoraria'),
+  },
+  {
+    chaves: ['vidraç', 'vidrac', 'vidro'],
+    perfil: perfil('vidraçaria', 'os serviços, os trabalhos já feitos nem como pedir um orçamento', 'uma vidraçaria', 'a vidraçaria'),
+  },
+  {
+    chaves: ['serralh'],
+    perfil: perfil('serralheria', 'os serviços, os trabalhos já feitos nem como pedir um orçamento', 'uma serralheria', 'a serralheria'),
+  },
+  {
+    chaves: ['dedetiz', 'pragas'],
+    perfil: perfil('dedetizadora', 'os serviços, as pragas tratadas nem como pedir um orçamento', 'uma dedetizadora', 'a empresa'),
+  },
+  {
+    chaves: ['desentup'],
+    perfil: perfil('desentupidora', 'os serviços, a área atendida nem como chamar com urgência', 'uma desentupidora', 'a empresa'),
+  },
+  {
+    chaves: ['chaveiro'],
+    perfil: perfil('chaveiro', 'os serviços, a área atendida nem como chamar com urgência', 'um chaveiro', 'o chaveiro'),
+  },
+  {
+    chaves: ['assistência técnica', 'assistencia tecnica', 'conserto', 'celular', 'informática', 'informatica'],
+    perfil: perfil('assistência técnica', 'os serviços, as marcas atendidas nem como pedir um orçamento', 'uma assistência técnica', 'a loja'),
+  },
+  {
+    chaves: ['constru', 'reforma', 'engenharia', 'empreiteir', 'pedreiro'],
     perfil: perfil('construtora', 'as obras já feitas, os serviços nem como pedir um orçamento', 'quem faça a obra', 'a empresa'),
   },
+  // Eventos e hospedagem
+  {
+    chaves: ['buffet', 'festa', 'eventos'],
+    perfil: perfil('buffet', 'os cardápios, os espaços nem como pedir um orçamento', 'um buffet', 'o buffet'),
+  },
+  {
+    chaves: ['hotel', 'pousada', 'hostel'],
+    perfil: perfil('pousada', 'os quartos, as fotos nem como fazer uma reserva', 'onde se hospedar', 'a pousada'),
+  },
+  // Alimentação
   {
     chaves: ['confeitar', 'doceria', 'bolo', 'padaria', 'panificadora', 'café', 'cafeteria'],
     perfil: perfil('confeitaria', 'o cardápio, os preços nem como fazer uma encomenda', 'uma confeitaria', 'a loja'),
   },
   {
-    chaves: ['restaurante', 'pizzaria', 'lanchonete', 'hamburgu', 'bar', 'churrascaria', 'sushi', 'comida'],
+    chaves: ['restaurante', 'pizzaria', 'lanchonete', 'hamburgu', 'churrascaria', 'sushi', 'comida', 'bar'],
     perfil: perfil('restaurante', 'o cardápio, os preços nem como pedir', 'onde comer', 'o restaurante'),
   },
 ]
