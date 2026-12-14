@@ -23,7 +23,7 @@ import { Select } from '@/components/ui/Input'
 import { OpportunityScore } from '@/components/leads/OpportunityScore'
 import { StatusBadge } from '@/components/leads/StatusBadge'
 import { useUser } from '@/hooks/useUser'
-import { getLeadById, toggleSaveLead, updateLeadStatus, addLeadNote } from '@/lib/services/leads'
+import { getLeadById, toggleSaveLead, setLeadStatus, addLeadNote } from '@/lib/services/leads'
 import type { Lead, LeadStatus } from '@/types'
 import { formatDate } from '@/lib/utils'
 import { whatsappUrl } from '@/lib/contact'
@@ -68,17 +68,13 @@ export default function LeadDetailPage() {
 
     if (user) {
       startTransition(async () => {
-        // Se ainda não estava salvo, salva com o novo status
-        if (!lead.saved) {
-          const res = await toggleSaveLead(user.id, { ...lead, status: newStatus })
-          if (res.error) {
-            setLead((prev) => (prev ? { ...prev, status: lead.status } : null))
-            window.alert(res.error)
-          } else {
-            setLead((prev) => (prev ? { ...prev, id: res.lead.id, saved: true } : null))
-          }
+        // Muda o status no funil sem colocar o lead em "Salvos".
+        const res = await setLeadStatus(user.id, lead, newStatus)
+        if (res.error) {
+          setLead((prev) => (prev ? { ...prev, status: lead.status } : null))
+          window.alert(res.error)
         } else {
-          await updateLeadStatus(user.id, lead.id, newStatus)
+          setLead((prev) => (prev ? { ...prev, id: res.lead.id, saved: res.lead.saved } : null))
         }
       })
     }

@@ -26,7 +26,10 @@ As migrações ficam em `supabase/migrations/`, em ordem numérica:
 | `001_initial_schema.sql` | Tabelas, RLS, trigger de criação de perfil (antigo `schema.sql`) |
 | `002_team_access_and_limits.sql` | Papéis, cotas, códigos de equipe |
 | `003_backfill_profiles.sql` | Perfis para contas antigas |
-| `004_security_hardening.sql` | Catálogo `leads` só pelo servidor, limite de frequência, devolução de busca, `is_team_admin` |
+| `004_lock_leads_and_daily_search_cap.sql` | Catálogo `leads` só pelo servidor, teto diário de buscas |
+| `005_billing_mercadopago.sql` | Planos, assinaturas, créditos avulsos (Mercado Pago) |
+| `006_agent_usage.sql` | Uso do agente de busca |
+| `007_saved_leads_is_saved.sql` | Separa leads salvos dos em negociação |
 
 ### Vincular o projeto (uma vez)
 
@@ -81,6 +84,6 @@ Os links de confirmação de cadastro e de recuperação de senha passam por `/a
 
 1. Configure `SUPABASE_SERVICE_ROLE_KEY` na Vercel (Production e Preview).
 2. Adicione as Redirect URLs acima no Supabase.
-3. Faça o deploy do código. Ele funciona com e sem a migração 004.
-4. Aplique a `004_security_hardening.sql` (`db push` ou SQL Editor).
+3. Faça o deploy do código.
+4. Aplique as migrações pendentes (`db push` ou SQL Editor).
 5. Teste: busca, salvar lead, cadastro com confirmação por e-mail e recuperação de senha.

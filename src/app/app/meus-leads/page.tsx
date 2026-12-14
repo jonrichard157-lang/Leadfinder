@@ -2,31 +2,43 @@
 
 import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
-import { Search, FileSpreadsheet, Loader2 } from 'lucide-react'
+import { Search, FileSpreadsheet, Loader2, Bookmark, Handshake } from 'lucide-react'
 import { AppLayout } from '@/components/layout/AppLayout'
 import { LeadCard } from '@/components/leads/LeadCard'
 import { Input } from '@/components/ui/Input'
 import { Button } from '@/components/ui/Button'
 import { useUser } from '@/hooks/useUser'
-import { getSavedLeads, toggleSaveLead } from '@/lib/services/leads'
+import { getTrackedLeads, toggleSaveLead } from '@/lib/services/leads'
 import { exportLeadsToCsv } from '@/lib/export'
 import type { Lead, LeadStatus } from '@/types'
 import { cn } from '@/lib/utils'
 
+type Pasta = 'salvos' | 'negociacao'
+
+const PASTAS: Array<{ id: Pasta; label: string; icon: typeof Bookmark }> = [
+  { id: 'salvos', label: 'Salvos', icon: Bookmark },
+  { id: 'negociacao', label: 'Em negociação', icon: Handshake },
+]
+
+// Abas dentro de "Em negociação": todo lead que saiu do status "novo".
 const TABS: Array<{ id: LeadStatus | 'todos'; label: string }> = [
   { id: 'todos', label: 'Todos' },
-  { id: 'novo', label: 'Novos' },
   { id: 'contatado', label: 'Contatados' },
   { id: 'em_negociacao', label: 'Em negociação' },
   { id: 'convertido', label: 'Convertidos' },
   { id: 'descartado', label: 'Descartados' },
 ]
 
+function naPasta(lead: Lead, pasta: Pasta) {
+  return pasta === 'salvos' ? lead.saved : lead.status !== 'novo'
+}
+
 export default function MyLeadsPage() {
   const router = useRouter()
   const { user } = useUser()
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
+  const [pasta, setPasta] = useState<Pasta>('salvos')
   const [activeTab, setActiveTab] = useState<LeadStatus | 'todos'>('todos')
   const [query, setQuery] = useState('')
   const [, startTransition] = useTransition()
@@ -36,7 +48,7 @@ export default function MyLeadsPage() {
       if (!user) return
       setLoading(true)
       try {
-        const data = await getSavedLeads(user.id)
+        const data = await getTrackedLeads(user.id)
         setLeads(data)
       } finally {
         setLoading(false)
@@ -46,46 +58,92 @@ export default function MyLeadsPage() {
     loadLeads()
   }, [user])
 
+  const leadsDaPasta = useMemo(() => leads.filter((l) => naPasta(l, pasta)), [leads, pasta])
+
   const filtered = useMemo(() => {
-    return leads.filter((lead) => {
-      const matchesTab = activeTab === 'todos' || lead.status === activeTab
+    const q = query.toLowerCase()
+    return leadsDaPasta.filter((lead) => {
+      const matchesTab = pasta === 'salvos' || activeTab === 'todos' || lead.status === activeTab
       const matchesQuery =
-        lead.name.toLowerCase().includes(query.toLowerCase()) ||
-        lead.category.toLowerCase().includes(query.toLowerCase()) ||
-        lead.city.toLowerCase().includes(query.toLowerCase())
+        lead.name.toLowerCase().includes(q) ||
+        lead.category.toLowerCase().includes(q) ||
+        lead.city.toLowerCase().includes(q)
       return matchesTab && matchesQuery
     })
-  }, [leads, activeTab, query])
+  }, [leadsDaPasta, pasta, activeTab, query])
 
   async function handleToggleSave(id: string) {
     if (!user) return
     const targetLead = leads.find((l) => l.id === id)
     if (!targetLead) return
 
-    // Atualização otimista
-    setLeads((prev) => prev.filter((l) => l.id !== id))
+    // Atualização otimista. Lead que já anda no funil continua em "Em negociação".
+    const novoSaved = !targetLead.saved
+    setLeads((prev) =>
+      novoSaved || targetLead.status !== 'novo'
+        ? prev.map((l) => (l.id === id ? { ...l, saved: novoSaved } : l))
+        : prev.filter((l) => l.id !== id)
+    )
 
     startTransition(async () => {
-      await toggleSaveLead(user.id, targetLead)
+      const res = await toggleSaveLead(user.id, targetLead)
+      if (res.error) {
+        setLeads((prev) => (prev.some((l) => l.id === id) ? prev.map((l) => (l.id === id ? targetLead : l)) : [targetLead, ...prev]))
+        window.alert(res.error)
+      }
     })
   }
 
+  function handleLeadChange(previousId: string, changed: Lead) {
+    setLeads((prev) => prev.map((l) => (l.id === previousId ? changed : l)))
+  }
+
   function handleExportCsv() {
-    exportLeadsToCsv(filtered.length > 0 ? filtered : leads, `orbelead-meus-leads-${activeTab}`)
+    const nome = pasta === 'salvos' ? 'salvos' : `negociacao-${activeTab}`
+    exportLeadsToCsv(filtered.length > 0 ? filtered : leadsDaPasta, `orbelead-meus-leads-${nome}`)
   }
 
   return (
     <AppLayout
       title="Meus Leads"
-      subtitle={loading ? 'Carregando seus leads...' : `${leads.length} leads salvos`}
+      subtitle={
+        loading
+          ? 'Carregando seus leads...'
+          : `${leads.filter((l) => l.saved).length} salvos · ${leads.filter((l) => l.status !== 'novo').length} em negociação`
+      }
     >
       <div className="flex flex-col gap-6">
+        {/* Pastas */}
+        <div className="flex gap-1 border-b border-[var(--color-ink-200)]">
+          {PASTAS.map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              onClick={() => {
+                setPasta(id)
+                setActiveTab('todos')
+              }}
+              className={cn(
+                '-mb-px inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors',
+                pasta === id
+                  ? 'border-[var(--color-signal-600)] text-[var(--color-ink-900)]'
+                  : 'border-transparent text-[var(--color-ink-500)] hover:text-[var(--color-ink-800)]'
+              )}
+            >
+              <Icon size={16} />
+              {label}
+              <span className="rounded-full bg-[var(--color-ink-100)] px-1.5 text-xs font-semibold text-[var(--color-ink-600)]">
+                {leads.filter((l) => naPasta(l, id)).length}
+              </span>
+            </button>
+          ))}
+        </div>
+
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          {/* Status Tabs */}
+          {/* Status Tabs (só em "Em negociação") */}
           <div className="flex flex-wrap gap-1.5">
-            {TABS.map((tab) => {
+            {pasta === 'negociacao' && TABS.map((tab) => {
               const count =
-                tab.id === 'todos' ? leads.length : leads.filter((l) => l.status === tab.id).length
+                tab.id === 'todos' ? leadsDaPasta.length : leadsDaPasta.filter((l) => l.status === tab.id).length
               return (
                 <button
                   key={tab.id}
@@ -127,7 +185,7 @@ export default function MyLeadsPage() {
               size="md"
               icon={<FileSpreadsheet size={16} />}
               onClick={handleExportCsv}
-              disabled={leads.length === 0}
+              disabled={leadsDaPasta.length === 0}
             >
               Exportar CSV
             </Button>
@@ -143,11 +201,13 @@ export default function MyLeadsPage() {
           <div className="rounded-xl border border-dashed border-[var(--color-ink-200)] py-16 text-center">
             <p className="font-medium text-[var(--color-ink-700)]">Nenhum lead encontrado</p>
             <p className="mt-1 text-sm text-[var(--color-ink-500)]">
-              {leads.length === 0
-                ? 'Você ainda não salvou nenhum lead. Realize uma busca para começar sua lista!'
+              {leadsDaPasta.length === 0
+                ? pasta === 'salvos'
+                  ? 'Você ainda não salvou nenhum lead. Realize uma busca para começar sua lista!'
+                  : 'Nenhum lead em negociação. Ao clicar em "Enviar mensagem", o lead aparece aqui como contatado.'
                 : 'Nenhum lead corresponde aos filtros ou busca selecionada.'}
             </p>
-            {leads.length === 0 && (
+            {leadsDaPasta.length === 0 && pasta === 'salvos' && (
               <div className="mt-4">
                 <Button size="sm" onClick={() => router.push('/app/buscar')}>
                   Buscar Novos Leads
@@ -162,6 +222,7 @@ export default function MyLeadsPage() {
                 key={lead.id}
                 lead={lead}
                 onToggleSave={handleToggleSave}
+                onLeadChange={handleLeadChange}
                 onViewDetails={(id) => router.push(`/app/leads/${id}`)}
               />
             ))}

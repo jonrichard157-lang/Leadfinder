@@ -1,360 +1,313 @@
 # OrbeLead — Auditoria Técnica do Projeto
 
-**Data:** 04/11/2026 · **Branch:** `feature/ampliacao` (a partir de `main` @ `3cf9a24`)
-**Escopo:** análise estática do repositório. Nenhum arquivo de código foi alterado, nenhuma migração foi executada e nenhum valor de `.env` foi lido.
+- **Data:** 04/11/2026
+- **Branch auditada:** `audit/orbelead-evolution` (criada a partir de `main` @ `3cf9a24`)
+- **Escopo:** leitura do código-fonte, schema e migrações do Supabase, typecheck, lint e `npm audit`. Nenhum arquivo de código foi alterado, nenhuma migração foi executada e nenhum valor de `.env` foi lido ou exposto.
+- **Limitação:** o banco Supabase em produção não foi consultado. O estado do banco descrito aqui vem de `supabase/schema.sql` e `supabase/migrations/`. Não há garantia de que as migrações 002 e 003 foram aplicadas em produção.
 
-> **Legenda de status**
-> ✅ Funcionando · 🟡 Parcial / só interface · ❌ Não existe
-
-> **Limitação:** o banco real do Supabase não foi consultado. O estado do banco descrito aqui vem de `supabase/schema.sql` e `supabase/migrations/`. Como os scripts são executados manualmente no SQL Editor, é preciso confirmar no painel do Supabase que as migrações 002 e 003 foram aplicadas em produção.
+Legenda de status: ✅ funcionando · 🟡 parcial · ❌ não existe (ou só existe visualmente)
 
 ---
 
 ## A. Estado atual do projeto
 
-O OrbeLead (antigo LeadFinder) é um **MVP funcional** de prospecção local. O usuário cria uma conta, busca empresas no Google Places por cidade e categoria, vê um Opportunity Score de 0 a 100, salva leads numa lista com status e anotações e exporta essa lista em CSV.
+O OrbeLead (antigo LeadFinder) é um **MVP funcional** de prospecção local: o usuário busca empresas no Google Places por cidade e categoria, o sistema calcula um Opportunity Score focado em "empresa sem site", e o usuário salva leads numa lista pessoal com status e anotações (um mini-CRM). Existe controle de cota mensal no banco e um sistema de acesso de equipe por código.
 
-Hoje é um produto para **um usuário só**, centrado em achar "empresa sem site". **Cobrança, multi-tenant (workspaces/organizações), automação e integrações não existem.** Os planos estão escritos no código e só podem ser trocados manualmente no banco.
+A parte **comercial do SaaS não existe**: não há cobrança, não há troca de plano, e os limites anunciados nos planos pagos não correspondem ao que o banco aplica.
 
-| Indicador | Valor |
+| Métrica | Valor |
 |---|---|
-| Arquivos de código (src) | ~60 · ~3,7 mil linhas em páginas e componentes |
+| Linhas em páginas e componentes (`.tsx`) | ~3.600 |
 | Rotas de API | 1 (`POST /api/leads/search`) |
-| Tabelas | 7 (4 de domínio + 3 de equipe) |
-| Testes automatizados | 0 |
-| CI/CD | Deploy pela Vercel (sem pipeline de lint/teste) |
-| Histórico Git | 10 commits |
+| Tabelas no Supabase | 7 |
+| Testes automatizados | nenhum |
+| `tsc --noEmit` | ✅ sem erros |
+| `eslint` | ✅ 0 erros, 2 avisos |
+| `npm audit` (produção) | ⚠️ `next` crítica, `sharp` alta |
 
----
-
-## 1. Estrutura de diretórios
+### 1. Estrutura de diretórios
 
 ```
-Leadfinder/
-├── docs/                      ← (este relatório)
-├── public/brand/              ícones e logo (+ SVGs padrão do Next sem uso)
-├── scripts/brand-assets.mjs   gera os ícones da marca
-├── supabase/
-│   ├── schema.sql             tabelas base + RLS + trigger de cadastro
-│   ├── migrations/002_…sql    papéis, cotas, códigos de equipe
-│   ├── migrations/003_…sql    backfill de perfis
-│   └── seed.sql               (vazio)
-└── src/
-    ├── app/                   App Router (Next 16)
-    │   ├── page.tsx           landing
-    │   ├── login | cadastro | recuperar-senha
-    │   ├── app/               painel autenticado (dashboard, buscar, resultados,
-    │   │                      meus-leads, leads/[id], assinatura, configuracoes, equipe)
-    │   └── api/leads/search/route.ts
-    ├── components/{brand,landing,layout,leads,ui}
-    ├── hooks/useUser.ts
-    ├── lib/                   scoring, export, contact, searchCache, services/*, supabase/*
-    ├── mocks/                 leads.ts (CATEGORIES + MOCK_LEADS), plans.ts (PLANS)
-    ├── types/index.ts
-    └── proxy.ts               (substitui o middleware no Next 16)
+src/
+  app/                    App Router (Next.js 16)
+    page.tsx              Landing page
+    login/ cadastro/ recuperar-senha/
+    app/                  Painel autenticado
+      page.tsx            Dashboard
+      buscar/ resultados/ meus-leads/ leads/[id]/
+      assinatura/ configuracoes/ equipe/
+    api/leads/search/route.ts   Única rota de servidor
+    manifest.ts layout.tsx globals.css
+  components/
+    brand/ landing/ layout/ leads/ ui/
+  hooks/useUser.ts        Sessão + perfil (client-side)
+  lib/
+    services/             leads.ts, search.ts, team.ts
+    supabase/             client.ts, server.ts, proxy.ts
+    scoring.ts contact.ts export.ts searchCache.ts utils.ts supabase.ts
+  mocks/                  leads.ts (CATEGORIES + mocks), plans.ts (PLANS)
+  types/index.ts
+  proxy.ts                "Middleware" do Next 16 (renomeado para proxy)
+supabase/
+  schema.sql  seed.sql  migrations/002_*.sql  migrations/003_*.sql
+scripts/brand-assets.mjs  Geração de logos/ícones
 ```
 
-**Observações:** a organização é clara e segue o App Router. Mesmo assim, dados de produção (`PLANS`, `CATEGORIES`) ficam numa pasta chamada `mocks/`, e `MOCK_LEADS` não é usado em lugar nenhum.
-
-## 2. Tecnologias e dependências
+### 2. Tecnologias e dependências
 
 | Camada | Tecnologia |
 |---|---|
-| Framework | **Next.js 16.3.1** (App Router, `proxy.ts`, build com `--webpack`), React 19.2 |
-| Linguagem | TypeScript 5 (strict) |
-| Estilo | Tailwind CSS 4 (tokens em `globals.css`), ícones `lucide-react` |
-| Backend/BaaS | Supabase (Auth + Postgres + RLS + RPC), `@supabase/ssr` 0.12 |
-| Dados externos | Google Places API (New) — Text Search |
-| Hospedagem | Vercel |
+| Framework | Next.js **16.3.1** (App Router, `proxy.ts` no lugar de `middleware.ts`), build com `--webpack` |
+| UI | React 19.2.8, Tailwind CSS 4, lucide-react |
+| Backend/DB/Auth | Supabase (`@supabase/ssr` 0.12, `@supabase/supabase-js` 2.112) |
+| Dados externos | Google Places API (New): `places:searchText` |
+| Deploy | Vercel (`vercel.json` mínimo) |
+| Linguagem | TypeScript 5 (strict, sem erros) |
 
-**Pontos importantes:**
-- São poucas dependências (6 de runtime). Não há validação de dados (zod), gerenciamento de estado/cache de requisições (React Query/SWR), testes nem observabilidade (Sentry etc.).
-- O `npm audit --omit=dev` aponta **3 vulnerabilidades (1 crítica, 2 altas) no `sharp`**, que entra como dependência transitiva do Next (otimização de imagens). Elas vêm das bibliotecas libheif e librsvg.
-- O `AGENTS.md` avisa que o Next 16 tem APIs diferentes das versões anteriores. Antes de qualquer mudança, é preciso consultar `node_modules/next/dist/docs/`.
-- `node_modules` não está instalado neste clone. Por isso o `tsc` não pôde validar os tipos agora.
-
-## 3. Páginas e componentes
-
-| Rota | Função | Status |
-|---|---|---|
-| `/` | Landing (Hero, Features, HowItWorks, Pricing, FAQ, Footer) | ✅ |
-| `/login`, `/cadastro` | Auth por e-mail/senha | ✅ |
-| `/recuperar-senha` | Envia link de reset | 🟡 o link redireciona para `/app/configuracoes`, mas não existe tela dedicada para trocar a senha (veja §6) |
-| `/app` | Dashboard: 4 KPIs + 3 leads recentes | ✅ |
-| `/app/buscar` | Formulário de filtros | ✅ |
-| `/app/resultados` | Lista, ordenação por score, salvar, CSV | ✅ |
-| `/app/meus-leads` | Lista salva, abas por status, CSV | ✅ |
-| `/app/leads/[id]` | Detalhe, status, anotações, WhatsApp | ✅ |
-| `/app/assinatura` | Plano atual + cards de planos | 🟡 só visual: botões "Assinar" e "Gerenciar cobrança" não fazem nada; o histórico de faturas é estático |
-| `/app/configuracoes` | Perfil, senha, notificações, código de equipe | 🟡 a aba **Notificações** são checkboxes que não salvam nada |
-| `/app/equipe` | Admin: gerar e revogar códigos, remover membros | ✅ |
-
-Todas as páginas do painel são **Client Components** (`'use client'`) que acessam o Supabase direto do navegador. Server Components ou Server Actions não são usados para buscar dados.
-
-**Componentes reutilizáveis:** `Button`, `Card`, `Badge`, `Input/Label`, `LeadCard`, `OpportunityScore`, `StatCard`, `StatusBadge`, `AppLayout`/`Sidebar`/`Topbar`, `Logo`. Formam uma base de design system pequena e coerente.
-
-## 4. Rotas e APIs
-
-| Endpoint | Método | Auth | Descrição |
-|---|---|---|---|
-| `/api/leads/search` | POST | Sessão Supabase (cookie) | Consome a cota → chama o Google Places → grava o cache em `leads` → registra em `searches` → marca os já salvos |
-
-Todo o resto (salvar lead, status, notas, perfil, equipe) é feito **do cliente**, direto contra o PostgREST/RPC do Supabase, e depende só do RLS. **Não há** API pública, webhooks, API de exportação nem rate limit por IP.
-
-## 5. Banco de dados (Supabase)
-
-| Tabela | Finalidade | RLS |
-|---|---|---|
-| `profiles` | 1:1 com `auth.users`; plano, papel, limites e contadores do mês | SELECT/UPDATE do próprio perfil; UPDATE só nas colunas `full_name, company, avatar_url, updated_at` (002) |
-| `leads` | Catálogo **global e compartilhado** de empresas (chave `place_id`) | SELECT e INSERT para qualquer autenticado; sem UPDATE/DELETE |
-| `saved_leads` | Lista do usuário: status + `notes` (JSONB) | ALL onde `user_id = auth.uid()` |
-| `searches` | Histórico de buscas (filtros JSONB, contagem) | ALL do próprio usuário |
-| `team_access_codes` | Códigos de equipe (só o hash SHA-256) | RLS sem políticas → só via função |
-| `team_code_redemptions` | Quem usou cada código | idem |
-| `team_code_attempts` | Tentativas inválidas (anti força bruta) | idem |
-
-**Funções e triggers:** `handle_new_user` (cria o perfil), `consume_search`, `enforce_lead_quota` (trigger em `saved_leads`), `reset_usage_if_new_month`, `create_team_code`, `redeem_team_code`, `team_overview`, `revoke_team_code`, `remove_team_member`, `is_team_admin`.
-
-**Observações:**
-- As migrações são aplicadas à mão (`schema.sql` + `migrations/00x`). A ferramenta oficial de migrações do Supabase (CLI) não é usada, então não há controle de versão nem dos tipos gerados do banco.
-- A coluna `leads.raw_data` existe mas nunca é preenchida.
-- `seed.sql` está vazio.
-- **Não existem tabelas** de organização/workspace, assinatura, pagamento, faturas, eventos de uso, campanhas, tags, atividades/timeline, integrações ou notificações.
-
-## 6. Autenticação e permissões
-
-- ✅ E-mail e senha via Supabase Auth. Sessão em cookie, renovada no `proxy.ts`, que protege `/app/*` e tira o usuário logado das páginas de login.
-- ✅ Papéis `user` / `team` / `admin` em `profiles.role`. O usuário não consegue alterar o próprio papel (GRANT por coluna). Um admin promove alguém por código de uso único.
-- ✅ As regras de cota e de admin ficam no banco (`SECURITY DEFINER`), não no navegador.
-- 🟡 **Recuperação de senha incompleta:** o link do e-mail leva para `/app/configuracoes`. Como não há rota de callback (`/auth/callback` com `exchangeCodeForSession`) nem tratamento do evento `PASSWORD_RECOVERY`, a sessão de recuperação pode não ser criada. Nesse caso, o `proxy` manda o usuário para `/login`. É preciso testar esse fluxo de ponta a ponta.
-- 🟡 A confirmação de cadastro por e-mail depende da configuração do painel do Supabase. Não há rota de callback no código.
-- ❌ Não existe login social (Google), 2FA, convite por e-mail, papéis dentro de uma organização nem auditoria de ações.
-- O papel `admin` é **global da plataforma**, não de um cliente. O "multiusuário" do plano Agência não existe.
-
-## 7. Integração com Google Places
-
-`src/lib/services/search.ts`, ✅ funcionando:
-- Usa a Places API (New) `places:searchText`, com `languageCode pt-BR` e `regionCode BR`, e uma field mask enxuta.
-- Estratégia: até 3 páginas da busca na cidade. Se faltar resultado, mais 4 buscas, uma por quadrante, ao redor do centro (mediana das coordenadas). O limite é **6 requisições por busca** e **20 leads** no resultado.
-- Redes sociais, WhatsApp, Linktree, iFood e apps de agendamento contam como "sem site próprio" (`NON_WEBSITE_HOSTS`).
-- Sem a chave da API, o modo dev gera leads simulados; em produção, a busca dá erro.
-
-**Limitações:**
-- Não há geocodificação real. A cidade vira texto livre ("Curitiba, PR"), e `city`/`state` são tirados da string digitada, não do endereço retornado pelo Google.
-- O raio só vale na segunda etapa (quadrantes). A primeira etapa ignora o raio.
-- Antes de chamar o Google, o sistema **não consulta o próprio cache** (`leads`). Toda busca é cobrada, mesmo que se repita.
-- Não há Place Details (horário, fotos, Google Maps URL), nem retry/backoff, nem medição do custo por usuário.
-- Os termos de uso do Google Places restringem guardar dados por tempo indeterminado (só o `place_id` pode ser guardado sem limite). O cache permanente em `leads` precisa de **revisão jurídica e de conformidade**.
-
-## 8. Sistema de buscas e filtros
-
-✅ Filtros: localização (texto), categoria (lista fixa em `mocks/leads.ts` ou "Todas"), raio, só sem site, nota mínima e mínimo de avaliações. A busca sempre exige que a empresa tenha telefone ou link.
-✅ Os filtros ficam na URL (`/app/resultados?...`), e o resultado fica guardado no `sessionStorage` (5 últimas buscas), então voltar da página de detalhes não gasta cota.
-🟡 A ordenação existe só por score (liga/desliga). Não há paginação, "carregar mais", mapa nem busca por palavra-chave livre.
-❌ Não existem buscas salvas/recorrentes, alertas de novos leads, busca em lote de várias cidades nem filtros por horário, bairro ou porte.
-🟡 O histórico (`searches`) é gravado, mas **não aparece em nenhuma tela**.
-
-## 9. Cadastro e armazenamento de leads
-
-✅ Salvar/remover lead (`toggleSaveLead`): garante que a empresa existe em `leads` e cria/apaga a linha em `saved_leads`.
-✅ Status do funil: `novo → contatado → em_negociacao → convertido / descartado`.
-✅ Anotações em `saved_leads.notes` (array JSONB).
-✅ CSV com BOM UTF-8 (compatível com Excel).
-✅ Link de WhatsApp só para celular BR.
-
-**Problemas:**
-- Os leads vindos do Google são inseridos com `ignoreDuplicates`, e o RLS não permite UPDATE. **Os dados nunca são atualizados**: score, nota, telefone e site ficam como na primeira busca, para sempre.
-- O score salvo no banco é congelado. Se a fórmula mudar, os leads antigos ficam inconsistentes.
-- `addLeadNote` lê o array inteiro e grava de volta. Se duas abas salvarem notas ao mesmo tempo, uma sobrescreve a outra (*race condition*). Em caso de erro, a nota aparece na tela mas não foi salva.
-- Não existe cadastro manual de lead (o tipo `source: 'manual'` existe, mas não há formulário), nem importação de CSV, tags, responsável, valor do negócio, próxima ação/lembrete, nem histórico de interações.
-- Os erros aparecem com `window.alert`.
-
-## 10. Opportunity Score
-
-✅ `src/lib/scoring.ts` é uma regra determinística: base 50, **sem site +35 / com site −30**, nota de −8 a +10, volume de avaliações de −8 a +12, telefone +5, com o resultado limitado a 0–100. "Alta oportunidade" é score ≥ 75.
-
-**Limitações:**
-- É calculado no servidor durante a busca e gravado no banco. Não tem versão nem explicação ("por que 82?").
-- O parâmetro `category` é recebido mas **não é usado** (o comentário promete um peso por categoria).
-- A pontuação mede só "falta de site". Para um produto de inteligência comercial, faltam sinais de presença digital (Instagram ativo, Google Business completo, fotos, horário), concorrência na região e encaixe com o perfil de cliente ideal (ICP) do usuário.
-- O landing promete "Opportunity Score completo" no plano Pro. Hoje não há diferença de score entre planos.
-
-## 11. Planos, assinaturas e controle de uso
-
-| Item | Status |
-|---|---|
-| Definição dos planos (Grátis R$0, Pro R$97, Agência R$247) | 🟡 escrita no código (`mocks/plans.ts`) |
-| Cota de buscas (Grátis: 10/mês; Pro/Agência: ilimitado) | ✅ aplicada no banco (`consume_search`) |
-| Cota de leads salvos (Grátis: 10; Agência: ilimitado) | ✅ aplicada no banco (trigger) |
-| Cota do Pro = 500 leads | ❌ **não implementada**: quem vira Pro mantém `monthly_lead_limit = 10`, porque nada atualiza os limites quando o plano muda |
-| Reset mensal | ✅ preguiçoso (*lazy*): zera o contador na primeira ação do mês |
-| Equipe/admin sem limites | ✅ |
-| Checkout, cobrança, webhooks, faturas, upgrade/downgrade, trial, cancelamento | ❌ não existe nenhum gateway (Stripe, Asaas, Mercado Pago…) |
-| Recursos por plano ("múltiplos usuários", "integrações", "organização por cliente") | ❌ só no texto da página de preços |
-
-**Detalhes da cota:**
-- A busca é cobrada **antes** de chamar o Google. Se o Google falhar, o usuário perde a busca.
-- Cada salvamento conta como uso. Remover e salvar de novo gasta outra unidade (é intencional como anti-abuso, mas não está documentado para o usuário).
-- `consume_search` lança o erro de limite e, ao mesmo tempo, o contador no topo da página só atualiza com `refreshProfile`. Isso é aceitável.
-
-## 12. Segurança e vulnerabilidades
-
-| # | Severidade | Achado |
-|---|---|---|
-| S1 | **Alta** | **Catálogo `leads` aberto para escrita:** qualquer usuário autenticado pode fazer INSERT de qualquer linha (`WITH CHECK (true)`) direto pelo PostgREST, com `place_id` arbitrário. Isso permite envenenar o catálogo compartilhado (nome, telefone, site falsos), e esses dados aparecem para outros usuários que salvarem o mesmo `place_id`. A escrita deveria acontecer só no servidor (service role ou RPC). |
-| S2 | **Alta** | **Dependência `sharp` com CVE crítico e altos** (via Next). Atualizar o Next/sharp. |
-| S3 | Média | **Possível open redirect no login:** `?redirect=` é passado direto para `router.push`. URLs absolutas ou `//dominio` precisam de validação (aceitar só caminhos que começam com `/` e não com `//`). |
-| S4 | Média | **Sem rate limit na API de busca:** a cota mensal protege o plano Grátis, mas contas Pro/equipe/admin podem disparar chamadas ilimitadas ao Google (até 6 por busca). É um risco de custo, inclusive com conta comprometida. |
-| S5 | Média | **Entrada da API não validada:** `location` e `category` aceitam qualquer texto/tamanho, e `radiusKm` não tem limite máximo. Falta schema (zod), limites e sanitização. |
-| S6 | Baixa | `is_team_admin()` devolve `true` quando `auth.uid() IS NULL`. É seguro hoje porque `anon` não tem EXECUTE, mas é frágil: se um GRANT for dado a `anon` por engano, o cliente anônimo vira admin. |
-| S7 | Baixa | Mensagens de erro do Postgres/Supabase são repassadas ao cliente (`err.message`), o que pode expor detalhes internos. |
-| S8 | Baixa | Não há headers de segurança configurados (CSP, HSTS, X-Frame-Options) em `next.config.ts`. |
-| S9 | Info | `leads` é visível para todos os autenticados (SELECT `true`). É intencional (catálogo), mas significa que cada usuário pode listar o catálogo inteiro, incluindo leads coletados por outros. |
-| ✅ | — | `.env*` está no `.gitignore` (só o `.env.example` é versionado). A chave do Google é usada só no servidor. Códigos de equipe guardados em hash, com limite de tentativas. Colunas sensíveis de `profiles` protegidas por GRANT. |
-
-## 13. Problemas técnicos e oportunidades de melhoria
-
-- **Zero testes** e nenhuma etapa de CI que rode lint e build antes do deploy.
-- **Acesso a dados só no cliente:** waterfalls, `useUser` repetido em cada página (cada uma refaz `getUser` + `profiles`), sem cache nem invalidação. Server Components/Actions deixariam o código mais seguro e rápido.
-- **Tipos do banco escritos à mão** (`DbLead`, `DbSavedLead`) e conversões com `as unknown as`. Gerar os tipos com `supabase gen types` resolveria.
-- Erros de busca/salvamento são engolidos (`console.error` + valor padrão), e o usuário não fica sabendo que algo falhou.
-- O dashboard calcula "leads encontrados" somando o histórico inteiro no cliente. Isso não escala.
-- `getSavedLeads` não tem paginação.
-- Dados de produção ficam em `mocks/`. Há assets padrão do Next em `public/` sem uso.
-- Não há i18n (tudo em pt-BR no código), logs estruturados nem monitoramento.
-- `seed.sql` vazio, e não existe ambiente de staging documentado.
+Ainda não existem: biblioteca de testes, validação de schema (zod etc.), gateway de pagamento, envio de e-mail transacional, filas/jobs, observabilidade (Sentry etc.), gerenciamento de estado/cache de dados (React Query/SWR).
 
 ---
 
 ## B. Funcionalidades existentes
 
-| Funcionalidade | Status |
+### 3. Páginas e componentes
+
+| Rota | Função | Status |
+|---|---|---|
+| `/` | Landing: Hero, Features, HowItWorks, Pricing, FAQ, Footer | ✅ (estática) |
+| `/login` | Login por e-mail e senha | ✅ |
+| `/cadastro` | Cadastro, com tratamento de confirmação de e-mail | ✅ |
+| `/recuperar-senha` | Envia link de reset para `/app/configuracoes` | ✅ |
+| `/app` | Dashboard com estatísticas e leads recentes | ✅ |
+| `/app/buscar` | Formulário de filtros | ✅ |
+| `/app/resultados` | Resultados, salvar, ordenar por score, exportar CSV, cache da sessão | ✅ |
+| `/app/meus-leads` | Lista de leads salvos e exportação CSV | ✅ |
+| `/app/leads/[id]` | Detalhe, status do funil, anotações, WhatsApp | ✅ (usa `window.alert` para erros) |
+| `/app/assinatura` | Planos e uso | 🟡 só exibe; botões de assinar e "Gerenciar cobrança" não fazem nada |
+| `/app/configuracoes` | Perfil, senha, notificações, código de equipe | 🟡 a aba Notificações não salva nada (checkboxes locais) |
+| `/app/equipe` | Admin: criar e revogar códigos, remover membros | ✅ |
+
+Componentes reutilizáveis: `ui/` (Button, Card, Input, Badge), `leads/` (LeadCard, OpportunityScore, StatCard, StatusBadge), `layout/` (AppLayout, Sidebar, Topbar, AuthLayout, nav), `brand/Logo`.
+
+### 4. Rotas e APIs
+
+| Endpoint | Método | Auth | Descrição |
+|---|---|---|---|
+| `/api/leads/search` | POST | Sessão Supabase (cookie) | Consome a cota (`consume_search`), chama o Google, grava o cache em `leads`, grava `searches` e marca `saved` |
+
+Todo o resto (salvar lead, status, notas, perfil, equipe) é feito **direto do navegador** para o Supabase com a anon key, protegido por RLS e funções `SECURITY DEFINER`. Não há Server Actions.
+
+### 5. Banco de dados (Supabase)
+
+| Tabela | Finalidade | RLS |
+|---|---|---|
+| `profiles` | Perfil, plano, papel, limites e contadores de uso | SELECT e UPDATE do próprio perfil; UPDATE só nas colunas `full_name`, `company`, `avatar_url`, `updated_at` (002) |
+| `leads` | Catálogo **global e compartilhado** de empresas (`place_id` único) | SELECT e INSERT liberados para qualquer usuário autenticado; sem UPDATE e sem DELETE |
+| `saved_leads` | Relação usuário↔lead, com status e notas (JSONB) | ALL só nas próprias linhas |
+| `searches` | Histórico de buscas (filtros + quantidade de resultados) | ALL só nas próprias linhas |
+| `team_access_codes` | Códigos de equipe (somente o hash SHA-256) | RLS ligado e sem políticas; acesso apenas via funções |
+| `team_code_redemptions` | Quem resgatou cada código | idem |
+| `team_code_attempts` | Tentativas inválidas (anti força bruta) | idem |
+
+Funções e triggers: `handle_new_user` (cria o perfil ao cadastrar), `reset_usage_if_new_month`, `consume_search` (RPC), trigger `enforce_lead_quota` em `saved_leads`, `create_team_code`, `redeem_team_code`, `team_overview`, `revoke_team_code`, `remove_team_member`, `is_team_admin`, `hash_team_code`.
+
+Colunas existentes mas sem uso: `leads.raw_data`. Ainda não existem: tabelas de assinaturas, pagamentos, organizações/workspaces, campanhas, contatos, atividades e integrações.
+
+### 6. Autenticação e permissões
+
+- ✅ Supabase Auth com e-mail e senha; sessão por cookie (`@supabase/ssr`).
+- ✅ `proxy.ts` redireciona visitante não autenticado de `/app/*` para `/login` e usuário logado de `/login` para `/app`.
+- ✅ Papéis `user` / `team` / `admin` em `profiles.role`; o usuário não consegue se promover (UPDATE de colunas restrito).
+- ✅ Código de equipe: hash SHA-256, validade, limite de usos, 5 tentativas a cada 15 min.
+- 🟡 A página `/app/equipe` é protegida no banco (RPC exige admin); a interface só esconde o link.
+- ❌ OAuth (Google), 2FA, convites por e-mail, multiusuário por organização.
+- O primeiro admin é criado manualmente via SQL.
+
+### 7. Integração com Google Places
+
+- ✅ Places API (New) `searchText`, `languageCode=pt-BR`, `regionCode=BR`, field mask explícita (SKU Enterprise por causa de telefone, site e avaliações).
+- ✅ Estratégia: até 3 páginas na cidade e depois 4 quadrantes em volta do centro (mediana das coordenadas), parando em 20 leads válidos ou **6 requisições por busca**.
+- ✅ Detecta "sem site próprio": Instagram, WhatsApp, Linktree, iFood e apps de agendamento contam como sem site (`NON_WEBSITE_HOSTS`).
+- ✅ Sem chave: dados gerados em desenvolvimento; em produção a busca retorna erro.
+- 🟡 Sem cache no servidor: buscas idênticas de usuários diferentes chamam o Google de novo. O cache existe só no `sessionStorage` do navegador (5 entradas).
+- ❌ Place Details, fotos, horários, Place ID refresh, geocodificação da cidade (o raio é aplicado em torno da mediana dos resultados, não da cidade).
+
+### 8. Sistema de buscas e filtros
+
+Filtros: localização (texto livre), categoria (lista fixa em `mocks/leads.ts`), raio em km, "apenas sem site", nota mínima, mínimo de avaliações. Regra fixa: descarta empresas sem telefone **e** sem link. Os filtros são aplicados depois da busca, e os parâmetros ficam na URL de `/app/resultados`. ✅ Funciona; 🟡 limitado a 20 resultados, sem paginação e sem "carregar mais".
+
+### 9. Cadastro e armazenamento de leads
+
+- O resultado da busca é gravado em `leads` com `upsert ... ignoreDuplicates` (os dados **nunca são atualizados** depois da primeira gravação).
+- Ao salvar, `toggleSaveLead` garante a linha em `leads` e insere em `saved_leads`; o trigger conta a cota.
+- Status do funil: `novo → contatado → em_negociacao → convertido / descartado`.
+- Notas em array JSONB dentro de `saved_leads.notes`.
+- Exportação CSV (BOM UTF-8) no cliente.
+- ✅ Funciona. ❌ Cadastro manual de lead (o tipo `source: 'manual'` existe, mas não há tela), edição de dados do lead, tags, importação.
+
+### 10. Opportunity Score
+
+`src/lib/scoring.ts`: regra fixa de 0 a 100. Base 50; sem site **+35** / com site **−30**; nota ≥4,5 +10, ≥4,0 +6, <3,5 −8; avaliações ≥50 +12, ≥20 +8, ≥5 +4, 0 −8; telefone +5. ✅ Funciona e é determinístico.
+🟡 O parâmetro `category` é recebido mas **ignorado**; o comentário em `types` cita "poucas avaliações, categoria" e não reflete o código. Mede apenas uma tese ("precisa de site"), sem pesos configuráveis e sem explicação exibida ao usuário. O dashboard considera "alta oportunidade" a partir de score ≥ 75.
+
+### 11. Planos, assinaturas e controle de uso
+
+| Item | Status |
 |---|---|
-| Landing page com preços e FAQ | ✅ |
-| Cadastro / login / logout | ✅ |
-| Recuperação de senha | 🟡 |
-| Proteção de rotas `/app` | ✅ |
-| Busca no Google Places com filtros | ✅ |
-| Regra "sem site próprio" (redes sociais não contam) | ✅ |
-| Opportunity Score | ✅ (regra simples) |
-| Cache das últimas buscas na aba | ✅ |
-| Salvar/remover leads | ✅ |
-| Funil de status + anotações | ✅ |
-| Detalhe do lead + link de WhatsApp | ✅ |
-| Exportação CSV | ✅ |
-| Dashboard com KPIs | ✅ |
-| Cotas mensais de busca/lead no banco | ✅ (Pro com limite incorreto) |
-| Papéis team/admin + códigos de equipe | ✅ |
-| Página de assinatura | 🟡 só interface |
-| Preferências de notificação | 🟡 só interface |
-| Histórico de buscas | 🟡 gravado, sem tela |
-| Pagamentos, multi-tenant, automação, integrações, cadastro manual | ❌ |
+| Planos `free` / `pro` / `agencia` definidos em `mocks/plans.ts` (preços R$0 / R$97 / R$247) | 🟡 estático |
+| Cota de buscas aplicada no banco (`consume_search`) | ✅ free = 10/mês; pro, agência e equipe ilimitados |
+| Cota de leads aplicada no banco (trigger) | ✅ mas veja os problemas abaixo |
+| Reset mensal automático (preguiçoso, na próxima ação) | ✅ |
+| Cobrança, checkout, webhooks, faturas, upgrade/downgrade | ❌ |
+| Ajuste de `monthly_lead_limit` por plano | ❌ fica no padrão 10 para todos os planos |
+| Multiusuário do plano Agência, "organização por cliente", "integrações" | ❌ anunciado mas inexistente |
 
-## C. Problemas encontrados (prioridade)
+---
 
-1. **[Alta]** Escrita aberta no catálogo `leads` (S1).
-2. **[Alta]** CVEs no `sharp` (S2).
-3. **[Alta]** Plano Pro não recebe o limite de 500 leads. A troca de plano não ajusta os limites.
-4. **[Alta]** Não existe cobrança: a receita depende de alterar o plano à mão no banco.
-5. **[Média]** Open redirect no login (S3); sem rate limit nem validação na API (S4, S5).
-6. **[Média]** Fluxo de recuperação de senha sem callback.
-7. **[Média]** Dados de leads nunca atualizados; score congelado e sem versão.
-8. **[Média]** Busca não reaproveita o cache do banco e cobra a cota mesmo quando o Google falha.
-9. **[Média]** Race condition nas anotações (JSONB inteiro reescrito a cada nota).
-10. **[Baixa]** Interfaces que não funcionam (Notificações, "Gerenciar cobrança", botões de assinar).
-11. **[Baixa]** Sem testes nem CI; tipos do banco escritos à mão; `window.alert`.
+## C. Problemas encontrados
+
+### Segurança (por severidade)
+
+| # | Sev. | Problema | Local |
+|---|---|---|---|
+| S1 | **Alta** | `next@16.3.1` tem um advisory **crítico** (GHSA-h694-7cp9-m8p3, vazamento de cache em `use cache`) e `sharp` tem advisories **altos**. O projeto não usa `use cache`, o que reduz a exposição, mas o pacote precisa ser atualizado. | `package.json` |
+| S2 | **Alta** | **Envenenamento do catálogo `leads`:** qualquer usuário autenticado pode fazer INSERT de linhas arbitrárias (`WITH CHECK (true)`), inclusive com `place_id` real de terceiros, antes que o lead seja buscado. Como o upsert ignora duplicados, o dado falso (telefone, site, nome) passa a ser servido a **todos** os usuários para sempre. | `schema.sql` (política de INSERT em `leads`), `toggleSaveLead` |
+| S3 | **Média** | **Open redirect no login:** `?redirect=` é passado sem validação para `router.push`. Um link `/login?redirect=https://site-malicioso` leva o usuário para fora do site logo após o login (phishing). | `src/app/login/page.tsx:15` |
+| S4 | **Média** | **Custo do Google sem teto:** pro, agência e equipe têm buscas ilimitadas; cada busca faz até 6 chamadas Enterprise. Não há rate limit por minuto nem limite global. Com o trial do Google Cloud acabando em **08/11/2026**, uma conta (ou um script) pode gerar uma fatura alta. | `consume_search`, `search.ts` |
+| S5 | Média | `radiusKm`, `minRating` e `minReviews` chegam do cliente sem limites nem validação de tipo; `location` e `category` são textos livres repassados ao Google (sem risco de injeção, mas sem limite de tamanho). | `route.ts` |
+| S6 | Baixa | Sem cabeçalhos de segurança (CSP, HSTS, X-Frame-Options, Referrer-Policy). | `next.config.ts` |
+| S7 | Baixa | `searches` aceita INSERT direto do cliente: o usuário pode inflar "Leads encontrados" no próprio dashboard. Afeta só o próprio usuário, mas compromete métricas futuras. | RLS de `searches` |
+| S8 | Baixa | Senha mínima de 6 caracteres; sem 2FA. | Supabase Auth / configurações |
+| S9 | Info | `is_team_admin()` retorna `true` quando `auth.uid()` é nulo (pensado para o SQL Editor/service_role). Hoje é seguro porque `anon` não tem EXECUTE, mas é uma armadilha se alguém conceder EXECUTE a `anon` no futuro. | `002_*.sql` |
+
+Pontos positivos: RLS ativo em todas as tabelas; papel e plano protegidos por GRANT de colunas; cotas no banco (não no navegador); códigos de equipe com hash e rate limit; chave do Google só no servidor; `.env` fora do git (só `.env.example`).
+
+### Bugs e inconsistências funcionais
+
+| # | Problema | Local |
+|---|---|---|
+| B1 | **Plano Pro anuncia 500 leads/mês, mas o banco aplica 10** (nada altera `monthly_lead_limit` quando muda o plano, e não existe fluxo para mudar o plano). | `plans.ts` × `enforce_lead_quota` |
+| B2 | **Desmarcar e marcar de novo consome cota**: cada INSERT em `saved_leads` incrementa `leads_used_this_month`, e o DELETE não devolve. | trigger `enforce_lead_quota` |
+| B3 | **A cota de busca é consumida antes de validar o body e mesmo quando o Google falha**: erro do Google custa uma busca ao usuário free. | `route.ts` |
+| B4 | `addLeadNote` retorna uma nota "fantasma" quando a gravação falha: o usuário vê a nota, mas ela não foi salva. | `services/leads.ts` |
+| B5 | `updateLeadStatus` ignora o retorno: falha silenciosa na tela de detalhe. | `leads/[id]/page.tsx` |
+| B6 | Dados de `leads` nunca são atualizados (telefone, nota, site e score ficam congelados na primeira gravação). | `ignoreDuplicates` |
+| B7 | Em desenvolvimento sem chave, os leads simulados (`dev_*`) são gravados na mesma tabela `leads` com `source: 'google_places'`. Se o ambiente de dev apontar para o Supabase de produção, polui o catálogo. | `search.ts`, `route.ts` |
+| B8 | Aba Notificações, botões "Assinar" e "Gerenciar cobrança" e "Histórico de faturas" são só visuais. | `configuracoes`, `assinatura` |
+| B9 | `getUserDashboardStats` carrega **todos** os leads salvos para contar; `getSavedLeads` não pagina. Fica lento com volume. | `services/leads.ts` |
+| B10 | Erros exibidos com `window.alert`. | `leads/[id]/page.tsx` |
+
+### Dívida técnica
+
+- Dados reais de produto em `src/mocks/` (`PLANS`, `CATEGORIES`): o nome engana e os planos não estão no banco.
+- Todo o app é client-side (`'use client'`) com o cliente Supabase no navegador: sem SSR de dados, várias idas e voltas por tela, regras espalhadas entre cliente e SQL.
+- Mapeamento manual `snake_case` ↔ `camelCase` sem tipos gerados do Supabase (`supabase gen types`).
+- Sem testes, sem CI, sem validação de entrada.
+- Migrações executadas à mão no SQL Editor (`schema.sql` + arquivos numerados, sem a pasta `001`); não há Supabase CLI nem controle do que já foi aplicado.
+- Avisos de lint: fonte customizada em `layout.tsx` e `window.location.href` em `useUser.ts`.
+- `README.md` e comentários com referências ao nome LeadFinder e ao estado de "mocks".
+
+---
 
 ## D. Funcionalidades que podem ser reaproveitadas
 
-- **Design system** (`components/ui`, `layout`, `brand`) e tokens de cor do Tailwind.
-- **Cliente Google Places** (`services/search.ts`): estratégia de paginação por quadrantes, field mask e `NON_WEBSITE_HOSTS`. Vale isolar como um "provedor" de dados.
-- **Cotas no banco** (`consume_search`, `enforce_lead_quota`, reset mensal): o modelo está certo e serve de base para medir uso por organização.
-- **Sistema de papéis e códigos de equipe:** hash, expiração e limite de tentativas são um padrão seguro, reaproveitável para convites.
-- **Auth com `@supabase/ssr` + `proxy.ts`.**
-- **Utilitários:** `contact.ts` (WhatsApp/rótulos), `export.ts` (CSV), `searchCache.ts`.
-- **Modelo `leads` (catálogo) × `saved_leads` (relação do usuário):** a separação é boa e só precisa ganhar um `organization_id`.
+| Item | Motivo |
+|---|---|
+| Integração Google Places (`search.ts`) | Estratégia de quadrantes, field mask e detecção de "sem site próprio" são sólidas; basta extrair um "provider" |
+| Camada Supabase SSR (`lib/supabase/*`, `proxy.ts`) | Padrão oficial e correto |
+| Funções SQL de cota (`consume_search`, trigger) | O padrão "cota no banco com `FOR UPDATE`" é o certo; só precisa ser parametrizado por plano |
+| Sistema de equipe por código | Seguro e completo; vira a base dos convites de organização |
+| `contact.ts` (WhatsApp, rótulos de links) | Útil para automação de contato |
+| `export.ts` (CSV) | Reaproveitável; pode ir para o servidor |
+| UI kit (`components/ui`, `leads`, `layout`) e identidade visual | Base consistente |
+| Status de funil e notas | Ponto de partida do CRM |
+| `searchCache.ts` | Boa experiência de navegação; mantém-se como cache de UI |
+
+---
 
 ## E. Funcionalidades que precisam ser modificadas
 
-| Área | Modificação |
-|---|---|
-| `saved_leads` / `searches` / `profiles` | Passar a pertencer a uma **organização/workspace** (`organization_id`), com papéis por membro (owner, admin, membro) |
-| Planos | Sair de `mocks/plans.ts` para uma tabela `plans` com limites e recursos; limites calculados a partir do plano da organização, e não guardados em cada perfil |
-| Catálogo `leads` | Escrita só no servidor (service role/RPC); política de atualização periódica; revisar a retenção conforme os termos do Google |
-| Opportunity Score | Versionar (`score_version`), explicar os motivos, usar a categoria, recalcular sob demanda e aceitar pesos configuráveis por ICP |
-| API de busca | Validar a entrada, aplicar rate limit, consultar o cache antes do Google, só cobrar a cota quando houver sucesso, medir o custo |
-| Anotações | Sair do array JSONB para uma tabela `lead_activities` (notas, ligações, mudanças de status) |
-| Acesso a dados | Migrar leituras/escritas críticas para Server Components/Server Actions ou Route Handlers |
-| Auth | Rota `/auth/callback` e tela de redefinir senha; validar o `redirect` |
-| Assinatura / Notificações | Ligar as interfaces existentes ao back-end real |
-| Organização do código | `mocks/` → `config/` ou banco; tipos gerados do Supabase |
+1. **Planos**: sair de `mocks/plans.ts` para uma tabela `plans` (limites, preço, recursos), com `monthly_lead_limit` e `monthly_search_limit` derivados do plano.
+2. **Política de INSERT em `leads`**: permitir escrita só pelo servidor (service role na rota de API) ou por função `SECURITY DEFINER`; nunca direto do cliente.
+3. **Cotas**: contar leads *únicos* salvos no mês (ou ignorar re-salvamento); consumir a busca só depois do sucesso no Google (ou estornar em caso de falha); adicionar rate limit e um teto de custo para planos "ilimitados".
+4. **Login**: aceitar `redirect` apenas como caminho relativo iniciado por `/app`.
+5. **Rota de busca**: validar a entrada (zod), limitar o raio e o tamanho dos textos; adicionar cache de servidor por (consulta, região, TTL) para reduzir o custo do Google.
+6. **Catálogo `leads`**: atualizar dados periodicamente (`updated_at`, refresh por `place_id`) e usar `raw_data`.
+7. **Opportunity Score**: versionar (`score_version`), usar categoria e outros sinais, guardar os motivos e exibir "por que este score".
+8. **Notas**: de JSONB para tabela `lead_notes`/`activities` (autoria, histórico, multiusuário).
+9. **Arquitetura de dados**: mover mutações sensíveis para Route Handlers/Server Actions; tipos gerados do Supabase.
+10. **Atualizar dependências**: `next` (advisory crítico) e `sharp`.
 
-## F. Funcionalidades novas necessárias (visão SaaS)
+---
 
-**Base de SaaS**
-- Multi-tenant: organizações, convites por e-mail, papéis por organização.
-- Billing: gateway (Stripe, ou Asaas/Mercado Pago para Pix/boleto no Brasil), checkout, webhooks, portal do cliente, trial, upgrade/downgrade, faturas.
-- Medição de uso (tabela `usage_events`) e controle de recursos por plano.
-- Painel de administração da plataforma (clientes, uso, custo do Google por conta).
-- Onboarding (definir o ICP), login com Google, auditoria de ações.
+## F. Funcionalidades novas necessárias (visão SaaS de inteligência comercial)
+
+**Fundação SaaS**
+- Billing: Stripe ou gateway nacional (Asaas, Mercado Pago, Pagar.me, com Pix e boleto), checkout, webhooks, portal do cliente, faturas, trial, upgrade e downgrade.
+- Tabelas `subscriptions`, `invoices`, `usage_events` (registro de uso auditável, em vez de apenas contadores).
+- Organizações/workspaces com membros e papéis (owner/admin/membro), necessários para o plano Agência.
+- Painel administrativo interno (usuários, planos, consumo do Google, custos).
+- E-mail transacional (boas-vindas, limite atingido, resumo semanal) e notificações reais.
 
 **Inteligência comercial**
-- Enriquecimento: Place Details (horário, fotos, link do Maps), redes sociais, CNPJ/Receita (porte, data de abertura), e-mail.
-- Score v2 explicável e configurável por ICP.
-- Mapa dos resultados, buscas salvas e alertas de novos leads.
-- Buscas por região/lote (várias cidades e categorias).
+- Enriquecimento: Place Details, e-mail, redes sociais, CNPJ (Receita), porte, presença digital (auditoria de site, Instagram).
+- Score configurável por nicho/tese de venda (site, tráfego pago, SEO, automação…).
+- Buscas salvas e monitoramento ("avise quando surgirem novos leads de X em Y").
+- Mapa de leads e análise de mercado por região/categoria.
 
-**Prospecção e CRM**
-- Pipeline Kanban, tags, responsável, valor do negócio, lembretes e tarefas.
-- Timeline de atividades, cadastro manual e importação de CSV.
+**Automação de prospecção**
+- Pipeline Kanban, tarefas e follow-ups.
+- Templates de mensagem (WhatsApp/e-mail) com variáveis; cadências/sequências.
+- Integração com WhatsApp Business API e e-mail (envio e rastreamento), respeitando a LGPD e os termos do WhatsApp.
+- Geração de mensagens com IA a partir dos dados do lead.
+- Integrações: webhooks, CRMs (RD Station, HubSpot, Pipedrive), Google Sheets, API pública.
 
-**Automação**
-- Templates de mensagem (WhatsApp/e-mail) com variáveis e geração assistida por IA.
-- Cadências/sequências de follow-up, envio de e-mail (Resend, SES), integração com a API oficial do WhatsApp Business.
-- Webhooks e integrações (RD Station, HubSpot, Pipedrive, Google Sheets, Zapier/Make) e uma API pública com chaves.
-- Jobs em segundo plano (filas/cron) para enriquecimento, buscas recorrentes e envios.
+**Operação**
+- Testes (unitários para score e filtros, e2e para busca e salvamento), CI, Sentry/logs, ambientes separados (dev/staging/prod) com Supabase CLI e migrações versionadas.
+- LGPD: termos de uso, política de privacidade, base legal para dados de empresas e contatos, opt-out.
 
-**Qualidade e operação**
-- Testes (unitários para score e search; E2E com Playwright), CI no GitHub Actions, Sentry, logs, analytics de produto.
-- Conformidade com a LGPD: base legal para tratar dados de contato de empresas, opt-out, política de privacidade e termos de uso.
+---
 
 ## G. Riscos técnicos
 
-| Risco | Impacto | Mitigação |
+| Risco | Impacto | Probabilidade |
 |---|---|---|
-| Custo do Google Places sem controle (até 6 chamadas SKU Enterprise por busca, ilimitado nos planos pagos) | Margem negativa | Cache no banco, rate limit, medição do custo por organização, limite "justo" mesmo no ilimitado |
-| Termos do Google sobre guardar e reutilizar dados | Suspensão da chave / jurídico | Guardar só o `place_id` sem prazo; atualizar os dados; revisão jurídica |
-| Migração para multi-tenant com dados já existentes | Perda ou vazamento entre clientes | Migração em etapas, uma organização "pessoal" para cada usuário, testes de RLS |
-| Migrações manuais no SQL Editor | Diferença entre ambientes | Adotar a CLI do Supabase (`supabase/migrations` versionado + staging) |
-| RLS como única barreira (acesso direto do cliente) | Vazamento/abuso | Mover escritas sensíveis para o servidor; testes automatizados de política |
-| Envio automatizado por WhatsApp/e-mail | Bloqueio de número/domínio, LGPD, spam | API oficial, opt-out, limites de envio, aquecimento de domínio |
-| Next 16 com APIs novas | Retrabalho, bugs | Seguir os docs locais (`AGENTS.md`), fixar versões |
-| Sem testes | Regressões em cada ampliação | Cobrir score, search e cotas antes de refatorar |
+| Fim do trial do Google Cloud (08/11/2026) com buscas ilimitadas e sem teto | Fatura inesperada / busca fora do ar | **Alta** |
+| Catálogo `leads` adulterável por qualquer usuário | Dados falsos servidos a todos os clientes | Média |
+| Venda dos planos pagos sem cobrança nem limites coerentes | Receita zero e promessa (500 leads) descumprida | Alta, assim que vender |
+| Migrações manuais sem controle | Produção divergente do repositório; difícil reproduzir | Média |
+| Ausência de testes ao refatorar um app todo client-side | Regressões em busca, cota e salvamento | Alta durante a evolução |
+| Termos do Google Places (armazenamento permanente de conteúdo do Places é restrito; `place_id` pode ser guardado) | Risco contratual ao manter catálogo e cache de longo prazo | Média |
+| LGPD e uso de WhatsApp para prospecção ativa | Risco legal e de bloqueio de número | Média (quando a automação existir) |
+| Dependência do `next` com advisory crítico | Vulnerabilidade conhecida | Média |
+| Escalabilidade de consultas sem paginação | Lentidão no dashboard e em "Meus Leads" | Baixa hoje, cresce com uso |
+
+---
 
 ## H. Recomendações para a evolução
 
-Ordem sugerida, cada fase entregável sozinha:
+**Fase 0: Estabilizar (antes de qualquer feature nova, idealmente antes de 08/11)**
+1. Configurar cota e alerta de orçamento no Google Cloud; definir um teto diário de requisições por usuário e global.
+2. Atualizar `next` e `sharp`.
+3. Corrigir o open redirect do login.
+4. Fechar o INSERT direto em `leads` (escrita só pelo servidor).
+5. Confirmar no Supabase de produção que as migrações 002 e 003 estão aplicadas.
 
-**Fase 0 — Fundação e correções (antes de qualquer feature)**
-1. Corrigir S1 (escrita em `leads` só pelo servidor), S2 (atualizar Next/sharp) e S3 (validar `redirect`).
-2. Validação (zod) e rate limit na `/api/leads/search`; só cobrar a cota quando o Google responder com sucesso.
-3. Adotar a CLI do Supabase, gerar os tipos do banco e criar um ambiente de staging.
-4. CI (lint + build + testes) e primeiros testes de `scoring`, `search` (com o Google simulado) e das funções SQL de cota.
-5. Rota `/auth/callback` e fluxo completo de redefinição de senha.
+**Fase 1: Fundação SaaS**
+6. Adotar Supabase CLI com migrações versionadas e ambientes dev/staging/prod.
+7. Tabela `plans` + `subscriptions` + `usage_events`; limites derivados do plano; corrigir B1, B2 e B3.
+8. Integrar o gateway de pagamento com webhooks idempotentes.
+9. Introduzir organizações/workspaces (reaproveitar o fluxo de códigos de equipe para convites).
+10. Validação (zod), testes do score, dos filtros e das cotas, e CI no GitHub Actions.
 
-**Fase 1 — Base SaaS**
-6. Modelo multi-tenant (`organizations`, `memberships`) com RLS por organização.
-7. Tabela `plans` + billing com webhooks; limites lidos do plano (resolve o bug do Pro).
-8. `usage_events` + painel de uso e custo.
+**Fase 2: Inteligência**
+11. Cache de buscas no servidor e refresh do catálogo; extrair um provider de dados (Google hoje; outras fontes depois).
+12. Score v2 explicável e configurável; enriquecimento de leads.
 
-**Fase 2 — Inteligência**
-9. Cache e atualização do catálogo, enriquecimento (Place Details, CNPJ, redes sociais).
-10. Score v2 versionado, explicável e configurável por ICP.
-11. Histórico, buscas salvas, alertas e mapa.
+**Fase 3: Automação**
+13. Pipeline Kanban, atividades, templates, cadências, IA para mensagens e integrações.
 
-**Fase 3 — Prospecção e automação**
-12. CRM: Kanban, `lead_activities`, tags, tarefas, cadastro manual e importação.
-13. Templates, cadências, envio de e-mail/WhatsApp, jobs em segundo plano.
-14. Integrações, webhooks e API pública.
-
-**Princípios:** manter as funcionalidades atuais funcionando a cada fase; migrações sempre versionadas e reversíveis; regras de negócio e de cobrança no servidor ou banco, nunca só no cliente.
+**Princípios**
+- Toda regra de negócio que envolve dinheiro ou cota fica no servidor ou no banco, nunca no navegador.
+- Evolução incremental em branches, com feature flags para não interromper a `main`/produção.
+- Cada fase entra com testes e migrações reversíveis.

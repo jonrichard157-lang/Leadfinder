@@ -2,14 +2,18 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { searchLocalPlaces } from '@/lib/services/search'
-import { parseSearchFilters } from '@/lib/validation/search'
-import type { Json } from '@/types/database'
-import type { Lead } from '@/types'
+import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
+import type { SearchFilters, Lead } from '@/types'
 
-// Erros do banco que podem ser mostrados ao usuário como estão (mensagens escritas por nós).
-const USER_FACING_HINTS: Record<string, number> = {
-  search_limit: 403,
-  rate_limit: 429,
+function clamp(value: unknown, min: number, max: number, fallback: number): number {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.min(max, Math.max(min, n))
+}
+
+function text(value: unknown, fallback: string, maxLength: number): string {
+  const s = typeof value === 'string' ? value.trim().slice(0, maxLength) : ''
+  return s || fallback
 }
 
 export async function POST(request: NextRequest) {
@@ -26,88 +30,81 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // 1. Valida os filtros antes de gastar cota.
-    let body: unknown
-    try {
-      body = await request.json()
-    } catch {
-      return NextResponse.json({ error: 'Requisição inválida.' }, { status: 400 })
-    }
-    const parsed = parseSearchFilters(body)
-    if (!parsed.ok) {
-      return NextResponse.json({ error: parsed.error }, { status: 400 })
-    }
-    const filters = parsed.filters
-
-    // Criado antes de consumir a cota: sem a service role configurada, falha sem gastar a busca.
-    const admin = createAdminClient()
-
-    // 2. Consome uma busca da cota (e do limite de frequência) antes de chamar o Google.
+    // Consome uma busca da cota do plano antes de chamar o Google (nenhum plano é ilimitado; créditos avulsos entram depois da cota).
     const { error: quotaError } = await supabase.rpc('consume_search')
     if (quotaError) {
-      const status = quotaError.hint ? USER_FACING_HINTS[quotaError.hint] : undefined
-      if (status) {
-        return NextResponse.json({ error: quotaError.message }, { status })
+      if (quotaError.hint === 'search_limit') {
+        return NextResponse.json({ error: quotaError.message }, { status: 403 })
       }
-      console.error('Falha ao verificar a cota de buscas:', quotaError)
-      return NextResponse.json({ error: 'Não foi possível verificar sua cota. Tente novamente.' }, { status: 500 })
+      throw new Error(`Falha ao verificar a cota de buscas: ${quotaError.message}`)
     }
 
-    // 3. Busca no provedor. Se falhar, devolve a busca ao usuário.
-    let rawLeads: Lead[]
+    const body = await request.json().catch(() => ({}))
+    // Limites protegem o custo do Google: o raio define a área de cada consulta.
+    const filters: SearchFilters = {
+      location: text(body.location, 'Curitiba, PR', 120),
+      category: text(body.category, 'Todas as categorias', 80),
+      radiusKm: clamp(body.radiusKm, 1, 50, 10),
+      onlyWithoutWebsite: body.onlyWithoutWebsite === true,
+      minRating: clamp(body.minRating, 0, 5, 0),
+      minReviews: Math.round(clamp(body.minReviews, 0, 100000, 0)),
+    }
+
+    // 1. Busca leads através do provedor (Google Places API / Gerador Contextual)
+    //    Pula as empresas que o usuário já tem em negociação, para trazer outras.
+    const funil = await getFunnelPlaceIds(supabase, user.id)
+    const excludeIds = funil.emNegociacao
+    const rawLeads: Lead[] = await searchLocalPlaces(filters, { excludeIds })
+
+    // 2. Armazena/Atualiza em cache no Supabase (tabela `leads`) para reutilização
+    const leadsToUpsert = rawLeads.map((l) => ({
+      place_id: l.id,
+      name: l.name,
+      category: l.category,
+      address: l.address,
+      city: l.city,
+      state: l.state,
+      phone: l.phone || null,
+      has_website: l.hasWebsite,
+      website: l.website || null,
+      rating: l.rating,
+      reviews_count: l.reviewsCount,
+      opportunity_score: l.opportunityScore,
+      source: l.source,
+    }))
+
+    // O catálogo `leads` é compartilhado entre todos os usuários, então só o servidor grava nele
+    // (service role). Assim os dados vêm sempre do Google e são atualizados a cada busca.
+    // Sem SUPABASE_SERVICE_ROLE_KEY, usa a sessão do usuário e só insere empresas novas
+    // (funciona apenas enquanto a migração 004 não for aplicada).
+    if (leadsToUpsert.length > 0) {
+      const admin = createAdminClient()
+      const { error: upsertError } = admin
+        ? await admin
+            .from('leads')
+            .upsert(leadsToUpsert, { onConflict: 'place_id' })
+        : await supabase
+            .from('leads')
+            .upsert(leadsToUpsert, { onConflict: 'place_id', ignoreDuplicates: true })
+
+      if (upsertError) {
+        console.warn('Erro ao salvar leads em cache:', upsertError)
+      }
+    }
+
+    // 3. Registra a busca no histórico de buscas do usuário
     try {
-      rawLeads = await searchLocalPlaces(filters)
-    } catch (providerErr) {
-      const { error: refundError } = await admin.rpc('refund_search', { p_user: user.id })
-      if (refundError) console.error('Falha ao devolver a busca:', refundError)
-      throw providerErr
+      await supabase.from('searches').insert({
+        user_id: user.id,
+        filters,
+        results_count: rawLeads.length,
+      })
+    } catch (searchHistoryErr) {
+      console.warn('Erro ao salvar histórico de busca:', searchHistoryErr)
     }
 
-    // 4. Grava/atualiza o catálogo compartilhado. Só o servidor escreve em `leads`
-    //    (migração 004), então os dados vêm sempre do provedor, nunca do navegador.
-    if (rawLeads.length > 0) {
-      const { error: upsertError } = await admin.from('leads').upsert(
-        rawLeads.map((l) => ({
-          place_id: l.id,
-          name: l.name,
-          category: l.category,
-          address: l.address,
-          city: l.city,
-          state: l.state,
-          phone: l.phone || null,
-          has_website: l.hasWebsite,
-          website: l.website || null,
-          rating: l.rating,
-          reviews_count: l.reviewsCount,
-          opportunity_score: l.opportunityScore,
-          source: l.source,
-        })),
-        { onConflict: 'place_id' }
-      )
-      if (upsertError) console.error('Erro ao salvar leads no catálogo:', upsertError)
-    }
-
-    // 5. Histórico de buscas do usuário.
-    const { error: historyError } = await supabase.from('searches').insert({
-      user_id: user.id,
-      filters: filters as unknown as Json,
-      results_count: rawLeads.length,
-    })
-    if (historyError) console.warn('Erro ao salvar histórico de busca:', historyError)
-
-    // 6. Marca os leads que o usuário já salvou.
-    const { data: savedRecords } = await supabase
-      .from('saved_leads')
-      .select('lead_id, leads(place_id)')
-      .eq('user_id', user.id)
-
-    const savedPlaceIds = new Set<string>()
-    for (const r of savedRecords ?? []) {
-      if (r.leads?.place_id) savedPlaceIds.add(r.leads.place_id)
-      if (r.lead_id) savedPlaceIds.add(r.lead_id)
-    }
-
-    const finalLeads: Lead[] = rawLeads.map((l) => ({ ...l, saved: savedPlaceIds.has(l.id) }))
+    // 4. Marca os salvos (os em negociação já foram pulados na busca).
+    const finalLeads: Lead[] = rawLeads.map((l) => ({ ...l, saved: funil.salvos.has(l.id) }))
 
     return NextResponse.json({
       success: true,
@@ -117,13 +114,8 @@ export async function POST(request: NextRequest) {
     })
   } catch (err: unknown) {
     console.error('Erro na API de busca de leads:', err)
-    // Mensagens do provedor de busca já são escritas para o usuário; o resto vira genérico.
-    const message =
-      err instanceof Error && err.message.startsWith('Não foi possível consultar o Google')
-        ? err.message
-        : err instanceof Error && err.message.startsWith('Busca indisponível')
-          ? err.message
-          : 'Erro interno ao realizar a busca. Tente novamente.'
+    const message = err instanceof Error ? err.message : 'Erro interno do servidor.'
     return NextResponse.json({ error: message }, { status: 500 })
   }
 }
+

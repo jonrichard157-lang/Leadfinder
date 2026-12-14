@@ -16,7 +16,9 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { LeadCard } from '@/components/leads/LeadCard'
 import { Button } from '@/components/ui/Button'
 import { useUser } from '@/hooks/useUser'
-import { getSavedLeadKeys, toggleSaveLead } from '@/lib/services/leads'
+import { toggleSaveLead } from '@/lib/services/leads'
+import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
+import { supabase } from '@/lib/supabase'
 import { readSearchCache, writeSearchCache } from '@/lib/searchCache'
 import { exportLeadsToCsv } from '@/lib/export'
 import type { Lead } from '@/types'
@@ -40,26 +42,37 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
   const location = searchParams.get('location') || 'Curitiba, PR'
   const category = searchParams.get('category') || 'Todas as categorias'
   const radiusKm = Number(searchParams.get('radius')) || 10
-  const onlyWithoutWebsite = searchParams.get('onlyWithoutWebsite') !== 'false'
+  const onlyWithoutWebsite = searchParams.get('onlyWithoutWebsite') === 'true'
   const minRating = Number(searchParams.get('minRating')) || 0
   const minReviews = Number(searchParams.get('minReviews')) || 0
+  // Busca do agente: o resultado vem pronto do cache da aba. Nunca refaz a busca sozinho.
+  const agentSearch = searchParams.get('agente')
+  const agentTitle = searchParams.get('titulo') || 'Busca do agente'
 
   const [cached] = useState(() => readSearchCache(cacheKey))
   const [leads, setLeads] = useState<Lead[]>(() => (cached ? [...cached].sort(byScore) : []))
-  const [loading, setLoading] = useState(!cached)
-  const [error, setError] = useState<string | null>(null)
+  const [loading, setLoading] = useState(!cached && !agentSearch)
+  const [error, setError] = useState<string | null>(() =>
+    !cached && agentSearch
+      ? 'Este resultado do agente não está mais disponível nesta aba. Volte e execute o plano de novo.'
+      : null
+  )
   const [saveError, setSaveError] = useState<string | null>(null)
   const [sortByScore, setSortByScore] = useState(true)
   const [, startTransition] = useTransition()
 
   const userId = user?.id
 
-  // Resultado guardado: só atualiza "Salvo", que pode ter mudado na página de detalhes.
+  // Resultado guardado: atualiza "Salvo" e tira quem entrou em negociação desde a busca
+  // (os dois podem ter mudado na página de detalhes ou pelo "Enviar mensagem").
   useEffect(() => {
     if (!cached || !userId) return
     let active = true
-    getSavedLeadKeys(userId).then((keys) => {
-      if (active) setLeads((prev) => prev.map((l) => ({ ...l, saved: keys.has(l.id) })))
+    getFunnelPlaceIds(supabase, userId).then(({ emNegociacao, salvos }) => {
+      if (!active) return
+      setLeads((prev) =>
+        prev.filter((l) => !emNegociacao.has(l.id)).map((l) => ({ ...l, saved: salvos.has(l.id) }))
+      )
     })
     return () => {
       active = false
@@ -71,7 +84,7 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
   }, [cacheKey, leads, loading, error])
 
   useEffect(() => {
-    if (cached) return
+    if (cached || agentSearch) return
 
     async function fetchSearch() {
       try {
@@ -110,7 +123,7 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
     }
 
     fetchSearch()
-  }, [cached, location, category, radiusKm, onlyWithoutWebsite, minRating, minReviews])
+  }, [cached, agentSearch, location, category, radiusKm, onlyWithoutWebsite, minRating, minReviews])
 
   async function handleToggleSave(id: string) {
     if (!user) {
@@ -150,7 +163,8 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
   }
 
   function handleExport() {
-    exportLeadsToCsv(leads, `orbelead-busca-${location.replace(/[^a-zA-Z0-9]/g, '_')}`)
+    const name = agentSearch ? 'agente' : location.replace(/[^a-zA-Z0-9]/g, '_')
+    exportLeadsToCsv(leads, `orbelead-busca-${name}`)
   }
 
   const categoryLabel = category && category !== 'Todas as categorias' ? category : 'Empresas'
@@ -159,9 +173,11 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
     <AppLayout
       title="Resultados da Busca"
       subtitle={
-        loading
-          ? `Mapeando ${categoryLabel.toLowerCase()} em "${location}"...`
-          : `${leads.length} oportunidades encontradas para "${categoryLabel} em ${location}"`
+        agentSearch
+          ? `${leads.length} oportunidades encontradas pelo agente: ${agentTitle}`
+          : loading
+            ? `Mapeando ${categoryLabel.toLowerCase()} em "${location}"...`
+            : `${leads.length} oportunidades encontradas para "${categoryLabel} em ${location}"`
       }
     >
       <div className="flex flex-col gap-6">
@@ -230,9 +246,9 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
                 variant="secondary"
                 size="sm"
                 icon={<RefreshCw size={14} />}
-                onClick={() => window.location.reload()}
+                onClick={() => (agentSearch ? router.push('/app/buscar') : window.location.reload())}
               >
-                Tentar novamente
+                {agentSearch ? 'Voltar para a busca' : 'Tentar novamente'}
               </Button>
             </div>
           </div>
@@ -240,10 +256,10 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
           <div className="rounded-xl border border-dashed border-[var(--color-ink-200)] py-16 text-center">
             <Building2 size={36} className="mx-auto text-[var(--color-ink-400)]" />
             <p className="mt-3 font-medium text-[var(--color-ink-700)]">
-              Nenhuma empresa encontrada com os filtros atuais
+              Nenhuma empresa nova encontrada com os filtros atuais
             </p>
             <p className="mt-1 text-sm text-[var(--color-ink-500)]">
-              Tente aumentar o raio de busca ou remover a restrição de avaliação mínima.
+              Empresas que você já contatou ou está negociando não aparecem de novo. Tente aumentar o raio, buscar outro bairro ou cidade, ou remover a avaliação mínima.
             </p>
             <div className="mt-6">
               <Button size="sm" onClick={() => router.push('/app/buscar')}>
