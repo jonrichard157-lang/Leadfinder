@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { searchLocalPlaces } from '@/lib/services/search'
 import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
+import { filterSuppressed } from '@/lib/privacy/suppression'
 import type { SearchFilters, Lead } from '@/types'
 
 function clamp(value: unknown, min: number, max: number, fallback: number): number {
@@ -54,7 +55,9 @@ export async function POST(request: NextRequest) {
     //    Pula as empresas que o usuário já tem em negociação, para trazer outras.
     const funil = await getFunnelPlaceIds(supabase, user.id)
     const excludeIds = funil.emNegociacao
-    const rawLeads: Lead[] = await searchLocalPlaces(filters, { excludeIds })
+    // Negócios que pediram para sair (opt-out LGPD) não são gravados nem exibidos.
+    const admin = createAdminClient()
+    const rawLeads: Lead[] = await filterSuppressed(admin, await searchLocalPlaces(filters, { excludeIds }))
 
     // 2. Armazena/Atualiza em cache no Supabase (tabela `leads`) para reutilização
     const leadsToUpsert = rawLeads.map((l) => ({
@@ -78,7 +81,6 @@ export async function POST(request: NextRequest) {
     // Sem SUPABASE_SERVICE_ROLE_KEY, usa a sessão do usuário e só insere empresas novas
     // (funciona apenas enquanto a migração 004 não for aplicada).
     if (leadsToUpsert.length > 0) {
-      const admin = createAdminClient()
       const { error: upsertError } = admin
         ? await admin
             .from('leads')

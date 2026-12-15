@@ -256,7 +256,7 @@ Ponto central: o **lead** é o titular de maior risco. O telefone celular de um 
 | # | Gap | Atividade | Prioridade |
 |---|---|---|---|
 | G1 | Nenhuma regra de retenção no sistema. O catálogo de leads e o histórico crescem para sempre | A003, A006, A009 | Alta |
-| G2 | Lead não sabe que está na base e não tem canal para se opor ou pedir exclusão (Art. 18 + Art. 9º). Falta página pública de opt-out e uma lista de supressão (`suppressed_place_ids`) para impedir que o lead volte na próxima busca | A003 | **Crítica** |
+| G2 | ✅ **Opt-out e supressão implementados** (migration 008, `/remover-meu-negocio`). Restante: lead não sabe que está na base e não tem canal para se opor ou pedir exclusão (Art. 18 + Art. 9º). Falta página pública de opt-out e uma lista de supressão (`suppressed_place_ids`) para impedir que o lead volte na próxima busca | A003 | **Crítica** |
 | G3 | Não há LIA (teste de legítimo interesse) documentado para o catálogo | A003 | Alta |
 | G4 | `raw_data` guarda o payload inteiro do Google (minimização, Art. 6º, III) | A003 | Média |
 | G5 | Termos de Uso precisam dizer que o assinante é controlador do contato que faz, com regras de uso aceitável (sem spam, respeitar opt-out) | A004, A005 | Alta |
