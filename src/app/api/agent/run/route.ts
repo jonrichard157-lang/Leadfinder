@@ -5,6 +5,7 @@ import { AGENT_GOOGLE_CALLS_PER_QUERY, agentAccessFor } from '@/lib/billing/cata
 import { normalizePlan, PlanSchema } from '@/lib/agent/plan'
 import { searchLocalPlaces } from '@/lib/services/search'
 import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
+import { filterSuppressed } from '@/lib/privacy/suppression'
 import type { Lead, SearchFilters } from '@/types'
 
 /**
@@ -92,15 +93,17 @@ export async function POST(request: NextRequest) {
 
     // 3. Junta sem repetir empresas (a mesma empresa pode aparecer em dois nichos).
     const seen = new Set<string>()
-    const leads: Lead[] = []
+    const merged: Lead[] = []
     for (const r of results) {
       if (r.status !== 'fulfilled') continue
       for (const lead of r.value) {
         if (seen.has(lead.id)) continue
         seen.add(lead.id)
-        leads.push(lead)
+        merged.push(lead)
       }
     }
+    // Negócios que pediram para sair (opt-out LGPD) não são gravados nem exibidos.
+    const leads = await filterSuppressed(admin, merged)
 
     // 4. Catálogo compartilhado `leads` (só o servidor grava) e histórico da busca com a intenção.
     if (leads.length > 0) {

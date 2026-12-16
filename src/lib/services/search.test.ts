@@ -72,7 +72,7 @@ describe('searchLocalPlaces (Google Places simulado)', () => {
     expect(leads.map((l) => l.id)).toEqual(['gp_ok'])
   })
 
-  it('nunca passa de 6 requisições ao Google por busca', async () => {
+  it('nunca passa de 10 requisições ao Google por busca', async () => {
     let n = 0
     fetchMock.mockImplementation(async () =>
       googleResponse([place(`x${n++}`, { websiteUri: 'https://site.com.br' })], 'next')
@@ -80,7 +80,7 @@ describe('searchLocalPlaces (Google Places simulado)', () => {
 
     const leads = await searchLocalPlaces(baseFilters)
     expect(leads).toEqual([])
-    expect(fetchMock).toHaveBeenCalledTimes(6)
+    expect(fetchMock).toHaveBeenCalledTimes(10)
   })
 
   it('para ao atingir 20 resultados', async () => {
@@ -89,6 +89,39 @@ describe('searchLocalPlaces (Google Places simulado)', () => {
     const leads = await searchLocalPlaces(baseFilters)
     expect(leads).toHaveLength(20)
     expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('repõe os leads já trabalhados com empresas novas das regiões, página a página', async () => {
+    // Cidade: 20 empresas, todas já trabalhadas. Regiões: 5 novas por página, com mais páginas.
+    const trabalhados = new Set(Array.from({ length: 20 }, (_, i) => `gp_c${i}`))
+    let r = 0
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body))
+      if (!body.locationRestriction) return googleResponse(Array.from({ length: 20 }, (_, i) => place(`c${i}`)))
+      const lote = Array.from({ length: 5 }, () => place(`r${r++}`))
+      return googleResponse(lote, 'next')
+    })
+
+    const leads = await searchLocalPlaces(baseFilters, { excludeIds: trabalhados })
+    expect(leads).toHaveLength(20)
+    expect(leads.some((l) => trabalhados.has(l.id))).toBe(false)
+    // 1 da cidade + 4 regiões (1ª página) = 5 consultas para juntar 20 novas.
+    expect(fetchMock).toHaveBeenCalledTimes(5)
+  })
+
+  it('usa a 2ª página das regiões quando a 1ª não basta', async () => {
+    let r = 0
+    const tokens: (string | undefined)[] = []
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body))
+      if (!body.locationRestriction) return googleResponse([place('c0')])
+      tokens.push(body.pageToken)
+      return googleResponse(Array.from({ length: 3 }, () => place(`r${r++}`)), 'next')
+    })
+
+    const leads = await searchLocalPlaces(baseFilters)
+    expect(leads).toHaveLength(20)
+    expect(tokens.filter((t) => t === 'next').length).toBeGreaterThan(0)
   })
 
   it('envia a chave e o field mask no cabeçalho, não na URL', async () => {

@@ -50,4 +50,10 @@ SELECT '006 · função agent_use (só service role)',
        AND NOT has_function_privilege('authenticated', 'public.agent_use(uuid, text, integer)', 'EXECUTE')
 UNION ALL
 SELECT 'Existe pelo menos um admin',
-       EXISTS (SELECT 1 FROM public.profiles WHERE role = 'admin');
+       EXISTS (SELECT 1 FROM public.profiles WHERE role = 'admin')
+UNION ALL
+SELECT '008 · tabela lead_suppressions (opt-out LGPD)',
+       to_regclass('public.lead_suppressions') IS NOT NULL
+UNION ALL
+SELECT '008 · função suppress_lead',
+       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'suppress_lead' AND pronamespace = 'public'::regnamespace);

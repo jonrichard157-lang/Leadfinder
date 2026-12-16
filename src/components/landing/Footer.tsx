@@ -23,6 +23,7 @@ const COLUMNS = [
       { label: 'Termos de uso', href: '#' },
       { label: 'Privacidade', href: '#' },
       { label: 'Contato', href: '#' },
+      { label: 'Remover meu negócio', href: '/remover-meu-negocio' },
     ],
   },
 ]
