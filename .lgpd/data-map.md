@@ -142,7 +142,7 @@ Ponto central: o **lead** é o titular de maior risco. O telefone celular de um 
 | RIPD | N/A |
 | Owner | *[definir]* |
 
-### A007 — Agente de busca com IA (Claude API)
+### A007 — Agente de busca com IA (API da OpenAI)
 
 | Campo | Valor |
 |---|---|
@@ -153,10 +153,10 @@ Ponto central: o **lead** é o titular de maior risco. O telefone celular de um 
 | Sensíveis? | Não previsto. O texto livre pode conter qualquer coisa |
 | Dados | Texto do pedido, local padrão, limite de consultas (`src/lib/agent/plan.ts`). **Não envia** e-mail nem ID do usuário |
 | Fonte | Coletado do assinante |
-| Sistemas | Em trânsito para a Anthropic; o `intent` resultante fica em `searches` |
-| Operadores | Anthropic (Claude API) |
-| Transferência intl. | **Sim — Anthropic (EUA)** |
-| Retenção | No OrbeLead: igual à A006. Na Anthropic: conforme a política comercial da API **[confirmar o prazo contratual]** |
+| Sistemas | Em trânsito para a OpenAI; o `intent` resultante fica em `searches` |
+| Operadores | OpenAI (API) |
+| Transferência intl. | **Sim — OpenAI (EUA)** |
+| Retenção | No OrbeLead: igual à A006. Na OpenAI: enviado com `store: false` (não fica no painel); retenção de abuso conforme a política da API **[confirmar prazo; avaliar Zero Data Retention]** |
 | Segurança | TLS; chave só no servidor |
 | Alto risco? | Não |
 | RIPD | N/A |
@@ -247,7 +247,7 @@ Ponto central: o **lead** é o titular de maior risco. O telefone celular de um 
 | Vercel | todas | Operador | EUA | [verificar DPA] |
 | Google (Places API) | A003 | Fonte de dados / terceiro | EUA | Termos da Maps Platform |
 | Google Fonts | A011 | Operador | EUA | — |
-| Anthropic (Claude API) | A007 | Operador | EUA | [verificar DPA comercial] |
+| OpenAI (API) | A007 | Operador | EUA | [verificar DPA da OpenAI] |
 | Mercado Pago | A008 | Controlador independente / operador | Brasil | Termos MP |
 | Meta / WhatsApp | A005 | Terceiro (iniciativa do assinante) | EUA | — |
 
@@ -262,7 +262,7 @@ Ponto central: o **lead** é o titular de maior risco. O telefone celular de um 
 | G5 | Termos de Uso precisam dizer que o assinante é controlador do contato que faz, com regras de uso aceitável (sem spam, respeitar opt-out) | A004, A005 | Alta |
 | G6 | Registros de pagamento somem em CASCADE ao excluir a conta, mas é preciso guardar 5 anos por obrigação fiscal | A008 | Média |
 | G7 | O webhook aceita notificação sem validar quando `MP_WEBHOOK_SECRET` está ausente | A008 | Média (segurança, Art. 46) |
-| G8 | Região do Supabase e DPAs de Vercel, Supabase e Anthropic não confirmados (transferência internacional, Res. 19/2024) | várias | Média |
+| G8 | Região do Supabase e DPAs de Vercel, Supabase e OpenAI não confirmados (transferência internacional, Res. 19/2024) | várias | Média |
 | G9 | Categorias de negócio que revelam dado sensível (saúde, religião) não têm tratamento específico | A003 | Média |
 | G10 | Google Fonts carregado de fora → IP de visitante vai ao Google sem necessidade | A011 | Baixa |
 | G11 | Não existe política de privacidade publicada nem encarregado designado | global | Alta |
@@ -270,7 +270,7 @@ Ponto central: o **lead** é o titular de maior risco. O telefone celular de um 
 ## Checklist de qualidade
 
 - [x] Toda tabela com FK para usuário está coberta (`profiles`, `saved_leads`, `searches`, `subscriptions`, `billing_payments`, `team_*`)
-- [x] Toda integração de terceiro está listada (Supabase, Vercel, Google Places, Google Fonts, Anthropic, Mercado Pago, WhatsApp)
+- [x] Toda integração de terceiro está listada (Supabase, Vercel, Google Places, Google Fonts, OpenAI, Mercado Pago, WhatsApp)
 - [x] Toda atividade tem base legal proposta (pendente validar em `legal-basis.md` + LIA da A003)
 - [x] Atividades de alto risco estão flagadas (A003)
 - [x] Menores: não é público-alvo (produto B2B). Não há verificação de idade, mas o ECA Digital não se aplica a princípio

@@ -1,7 +1,7 @@
 # ROPA — Registro de Operações de Tratamento de Dados Pessoais — OrbeLead
 
 **Fundamento**: LGPD, Art. 37 · Modelo simplificado ANPD para ATPP (jun/2023), ampliado com campos 9–12
-**Versão**: v0.2 (RASCUNHO — aguardando revisão do Encarregado/jurídico)
+**Versão**: v0.3 (RASCUNHO — aguardando revisão do Encarregado/jurídico)
 **Data**: 2026-12-15
 **Fonte**: [`data-map.md`](./data-map.md) v1
 
@@ -10,6 +10,7 @@
 |---|---|---|
 | v0.1 | 2026-12-15 | Primeira versão, gerada a partir do mapa de dados (engenharia reversa do código) |
 | v0.2 | 2026-12-15 | Bases legais fundamentadas em `legal-basis.md`; LIA da A003 (aprovação condicionada) |
+| v0.3 | 2026-12-15 | A007: operador do agente de IA trocado de Anthropic para OpenAI |
 
 > **Bases legais**: ver [`legal-basis.md`](./legal-basis.md). O LIA da A003 ([`lia/a003-catalogo-leads.md`](./lia/a003-catalogo-leads.md)) aprova o legítimo interesse **com condições**. Encarregado ainda não designado.
 
@@ -21,7 +22,7 @@
 |---|---|---|
 | Controlador | *[razão social / CNPJ]* | *[e-mail]* |
 | Encarregado (DPO) | *[a designar — Art. 41]* | *[canal público]* |
-| Operadores | Supabase, Vercel, Anthropic, Google (Fonts) | ver seção 4 |
+| Operadores | Supabase, Vercel, OpenAI, Google (Fonts) | ver seção 4 |
 
 ---
 
@@ -33,7 +34,7 @@
 | A002 | Controle de plano, cotas e uso | Art. 7º, V | Assinantes | plano, papel, contadores de uso | Observado | Junto com a conta |
 | **A003** ⚠️ | **Catálogo de negócios locais para prospecção B2B** | **Art. 7º, IX — legítimo interesse** (+ §§ 3º, 4º, 7º: dado tornado público). LIA: condicionado | Responsáveis por negócios locais (MEI, autônomos, profissionais liberais) | nome do negócio, telefone, endereço + coordenadas, website, avaliações, categoria, pontuação de oportunidade, payload Google | **Terceiro** (Google Places) | **Indefinida — GAP G1** |
 | A006 | Histórico de buscas | Art. 7º, V | Assinantes | filtros, intenção gerada pela IA, contagem | Titular/observado | Indefinida → proposta 12 meses |
-| A007 | Agente de busca com IA | Art. 7º, V | Assinantes | texto livre do pedido, local | Titular | Igual à A006 + política da Anthropic |
+| A007 | Agente de busca com IA | Art. 7º, V | Assinantes | texto livre do pedido, local | Titular | Igual à A006 + política da OpenAI |
 | A008 | Assinaturas e pagamentos | Art. 7º, V + Art. 7º, II (fiscal) | Assinantes pagantes | e-mail do pagador, IDs de pagamento/assinatura, valores, status | Titular + Mercado Pago | 5 anos (CTN) *(hoje é apagado em CASCADE — GAP G6)* |
 | A009 | Acesso de equipe e antifraude dos códigos | Art. 7º, V + IX | Colaboradores | resgates, tentativas, nome, e-mail | Observado | Indefinida → proposta 90 dias (tentativas) |
 | **A010** | Logs de aplicação/segurança | **Art. 7º, IX** + Marco Civil, Art. 15 | Assinantes, visitantes | IP, UA, URL, erros | Observado | Mín. 6 meses (Marco Civil) *[confirmar]* |
@@ -58,7 +59,7 @@
 |---|---|---|---|---|
 | Supabase | A001–A004, A006, A008–A010 | Operador | **[confirmar região]** | Cláusulas-padrão *[verificar]* |
 | Vercel | todas | Operador | EUA | Cláusulas-padrão *[verificar]* |
-| Anthropic | A007 | Operador | EUA | Cláusulas-padrão *[verificar]* |
+| OpenAI | A007 | Operador | EUA | Cláusulas-padrão *[verificar]* |
 | Google — Places API | A003 | Fonte (terceiro) | EUA | Termos Google Maps Platform |
 | Google — Fonts | A011 | Operador | EUA | *eliminável (hospedar as fontes localmente)* |
 | Mercado Pago | A008 | Controlador independente | Brasil | N/A |

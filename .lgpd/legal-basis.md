@@ -72,9 +72,9 @@ Nenhuma atividade trata dado sensível diretamente (Art. 11 não se aplica), mas
 
 ## A007 — Agente de IA {#a007}
 - **Base legal**: Art. 7º, V
-- **Justificativa**: funcionalidade pedida pelo próprio assinante. Não são enviados identificadores (e-mail/ID) à Anthropic
-- **Atenção**: transferência internacional (EUA) → Arts. 33–36, cláusulas-padrão (Res. 19/2024) **[verificar o DPA da Anthropic]**
-- **Retenção**: igual à A006; na Anthropic, conforme o contrato
+- **Justificativa**: funcionalidade pedida pelo próprio assinante. Não são enviados identificadores (e-mail/ID) à OpenAI
+- **Atenção**: transferência internacional (EUA) → Arts. 33–36, cláusulas-padrão (Res. 19/2024) **[verificar o DPA da OpenAI]**
+- **Retenção**: igual à A006; na OpenAI, conforme o contrato
 - **Última revisão**: 2026-12-15
 
 ## A008 — Pagamentos {#a008}
