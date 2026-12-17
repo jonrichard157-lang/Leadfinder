@@ -12,6 +12,11 @@ const FAQS = [
       'Cada vez que você escolhe um nicho e uma cidade e clica em buscar, usa 1 busca da sua cota. Ela traz até 20 empresas. Em cidades pequenas ou com filtros muito restritos, pode trazer menos.',
   },
   {
+    question: 'Como a nota de 0 a 100 é calculada?',
+    answer:
+      'O Opportunity Score soma quatro sinais: não ter site próprio (45 pontos), número de avaliações no Google (até 30), nota média (até 15) e contato (10 para celular, 5 para fixo). Quanto maior, mais movimento o negócio tem e mais falta o site faz.',
+  },
+  {
     question: 'Preciso instalar alguma coisa?',
     answer: 'Não. O OrbeLead funciona direto no navegador, em qualquer computador ou celular.',
   },

@@ -10,7 +10,7 @@ const FEATURES = [
   {
     icon: Gauge,
     title: 'Opportunity Score',
-    description: 'Cada lead recebe uma pontuação de 0 a 100 com base em sinais como avaliações e presença online.',
+    description: 'Uma nota de 0 a 100 para saber quem abordar primeiro: falta de site, movimento, avaliação no Google e se dá para chamar no WhatsApp.',
   },
   {
     icon: SlidersHorizontal,

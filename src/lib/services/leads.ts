@@ -1,3 +1,4 @@
+import { calculateOpportunityScore } from '@/lib/scoring'
 import { supabase } from '@/lib/supabase'
 import type { Lead, LeadNote, LeadStatus, DashboardStats } from '@/types'
 import type { Json } from '@/types/database'
@@ -55,7 +56,13 @@ function mapDbLeadToLead(dbLead: DbLead, savedLead?: DbSavedLead | null): Lead {
     website: dbLead.website || undefined,
     rating: Number(dbLead.rating) || 0,
     reviewsCount: dbLead.reviews_count || 0,
-    opportunityScore: dbLead.opportunity_score || 0,
+    // Recalculada na leitura: a coluna pode ter a nota de uma versão antiga da fórmula.
+    opportunityScore: calculateOpportunityScore({
+      hasWebsite: dbLead.has_website,
+      rating: dbLead.rating,
+      reviewsCount: dbLead.reviews_count,
+      phone: dbLead.phone,
+    }),
     status: savedLead?.status || 'novo',
     saved: Boolean(savedLead) && savedLead?.is_saved !== false,
     source: dbLead.source || 'google_places',

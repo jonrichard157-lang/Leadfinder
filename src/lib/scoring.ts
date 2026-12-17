@@ -1,3 +1,5 @@
+import { normalizarTelefone } from '@/lib/mensagem'
+
 interface OpportunityScoreParams {
   hasWebsite: boolean
   rating?: number | null
@@ -6,55 +8,43 @@ interface OpportunityScoreParams {
   category?: string | null
 }
 
+/** Pontos máximos de cada sinal. Somam 100: a nota só chega ao teto se todos forem ótimos. */
+export const SCORE_WEIGHTS = { semSite: 45, avaliacoes: 30, nota: 15, contato: 10 } as const
+
+const REVIEWS_FOR_MAX = 200
+const PRIOR_RATING = 4
+const PRIOR_REVIEWS = 5
+
 /**
- * Calcula o Opportunity Score (0 a 100) para um lead comercial.
- * Quanto maior o score, maior a probabilidade de a empresa necessitar
- * de serviços de desenvolvimento de sites, presença digital e marketing.
+ * Opportunity Score (0 a 100): quanto vale a pena abordar a empresa para vender um site.
+ * - Sem site próprio: 45.
+ * - Movimento, pelo número de avaliações: até 30, em escala logarítmica (ir de 5 para 50
+ *   importa mais do que de 150 para 195). Máximo com 200.
+ * - Nota no Google: até 15, de 3,0 a 5,0. Com poucas avaliações, a nota é puxada para 4,0,
+ *   para um único 5 estrelas não valer tanto quanto cem.
+ * - Contato: celular 10 (dá para chamar no WhatsApp), fixo 5.
  */
 export function calculateOpportunityScore({
   hasWebsite,
-  rating = 0,
-  reviewsCount = 0,
+  rating,
+  reviewsCount,
   phone,
 }: OpportunityScoreParams): number {
-  let score = 50 // Pontuação base intermediária
+  const stars = Number(rating) || 0
+  const reviews = Math.max(0, Number(reviewsCount) || 0)
 
-  // 1. Sinal Principal: Presença ou Ausência de Website (Peso: ±35 pts)
-  if (!hasWebsite) {
-    score += 35 // Empresa sem site é o público-alvo ideal
-  } else {
-    score -= 30 // Já possui presença web
+  let score = hasWebsite ? 0 : SCORE_WEIGHTS.semSite
+
+  score += SCORE_WEIGHTS.avaliacoes * Math.min(1, Math.log1p(reviews) / Math.log1p(REVIEWS_FOR_MAX))
+
+  if (stars > 0 && reviews > 0) {
+    const ajustada = (stars * reviews + PRIOR_RATING * PRIOR_REVIEWS) / (reviews + PRIOR_REVIEWS)
+    score += SCORE_WEIGHTS.nota * Math.min(1, Math.max(0, (ajustada - 3) / 2))
   }
 
-  const numRating = Number(rating) || 0
-  const numReviews = Number(reviewsCount) || 0
+  const { tipo } = normalizarTelefone(phone ?? undefined)
+  if (tipo === 'movel') score += SCORE_WEIGHTS.contato
+  else if (tipo === 'fixo') score += SCORE_WEIGHTS.contato / 2
 
-  // 2. Qualidade e Reputação da Empresa (Peso: +10 a -10 pts)
-  if (numRating >= 4.5) {
-    score += 10
-  } else if (numRating >= 4.0) {
-    score += 6
-  } else if (numRating > 0 && numRating < 3.5) {
-    score -= 8
-  }
-
-  // 3. Volume de Avaliações / Tração do Negócio (Peso: +10 a -10 pts)
-  if (numReviews >= 50) {
-    score += 12 // Empresa altamente ativa, com fluxo e capacidade de investimento
-  } else if (numReviews >= 20) {
-    score += 8
-  } else if (numReviews >= 5) {
-    score += 4
-  } else if (numReviews === 0) {
-    score -= 8 // Poucos indícios de operação
-  }
-
-  // 4. Facilidade de Contato / Prospecção Direta
-  if (phone && phone.trim().length >= 8) {
-    score += 5 // Possui telefone/WhatsApp para contato imediato
-  }
-
-  // Garante que o score fique sempre estritamente no intervalo [0, 100]
-  return Math.max(0, Math.min(100, Math.round(score)))
+  return Math.round(score)
 }
-
