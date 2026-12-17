@@ -1,13 +1,13 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
-const TITLE = "OrbeLead — Encontre empresas que precisam do seu serviço";
+const TITLE = "OrbeLead — Encontre empresas que ainda não têm site";
 const DESCRIPTION =
-  "Plataforma de prospecção comercial para freelancers, desenvolvedores e agências digitais. Encontre empresas locais sem website.";
+  "Escolha a cidade e o nicho e veja os negócios locais sem site próprio, com telefone, nota e mensagem pronta para o WhatsApp. Para quem vende sites e marketing digital.";
 
 export const metadata: Metadata = {
   // Base das URLs absolutas da prévia (og:image precisa de URL completa).
-  metadataBase: new URL(process.env.APP_URL || "https://orbelead.com.br"),
+  metadataBase: new URL(process.env.APP_URL || "https://www.orbelead.com"),
   title: TITLE,
   description: DESCRIPTION,
   openGraph: {

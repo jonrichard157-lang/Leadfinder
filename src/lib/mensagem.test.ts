@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  apresentacao,
   artigoDoNome,
   classificarSite,
   gerarMensagem,
@@ -15,6 +16,7 @@ const tarde = new Date(2026, 11, 9, 15, 0)
 const noite = new Date(2026, 11, 9, 20, 0)
 const primeiro = () => 0
 const ultimo = () => 0.999
+const ana = { nome: 'Ana Souza' }
 
 describe('normalizarTelefone', () => {
   it('reconhece celular em vários formatos', () => {
@@ -59,12 +61,12 @@ describe('gerarMensagem', () => {
   const base = { name: 'Clínica Sorriso - Dentista', city: 'Curitiba', category: 'Clínica Odontológica' }
 
   it('não gera para site próprio', () => {
-    expect(gerarMensagem({ ...base, website: 'https://sorriso.com.br' })).toBeNull()
+    expect(gerarMensagem({ ...base, website: 'https://sorriso.com.br' }, ana)).toBeNull()
   })
 
   it('sem site, sem demo', () => {
-    expect(gerarMensagem(base, manha, primeiro)).toBe(
-      'Bom dia! Me chamo João Ricardo, sou desenvolvedor de sites aqui da região.\n\n' +
+    expect(gerarMensagem(base, ana, manha, primeiro)).toBe(
+      'Bom dia! Me chamo Ana Souza e trabalho com criação de sites.\n\n' +
         'Pesquisei "dentista em Curitiba" no Google e a Clínica Sorriso aparece no mapa, mas sem site. ' +
         'Quem clica não encontra os tratamentos, a equipe nem os convênios aceitos.\n\n' +
         'Posso montar um modelo da página de vocês e te mostrar ainda hoje, sem compromisso. Quer que eu faça?'
@@ -72,24 +74,25 @@ describe('gerarMensagem', () => {
   })
 
   it('rede social usa o nome real da rede', () => {
-    const msg = gerarMensagem({ ...base, website: 'https://facebook.com/sorriso', demoUrl: 'x' }, noite, ultimo)!
+    const msg = gerarMensagem({ ...base, website: 'https://facebook.com/sorriso', demoUrl: 'x' }, ana, noite, ultimo)!
     expect(msg.startsWith('Olá, boa noite!')).toBe(true)
     expect(msg).toContain('no Google e a Clínica Sorriso está no mapa, tem Facebook, mas não tem site próprio. O Facebook serve')
     expect(msg).toContain('Quer dar uma olhada? Mando o link agora.')
   })
 
   it('saudação segue a hora', () => {
-    expect(gerarMensagem(base, tarde, primeiro)!.startsWith('Boa tarde!')).toBe(true)
+    expect(gerarMensagem(base, ana, tarde, primeiro)!.startsWith('Boa tarde!')).toBe(true)
   })
 
   it('adapta o texto ao nicho', () => {
-    const barbearia = gerarMensagem({ name: 'Barbearia do Zé', city: 'Londrina', category: 'Barbearia' }, manha, primeiro)!
+    const barbearia = gerarMensagem({ name: 'Barbearia do Zé', city: 'Londrina', category: 'Barbearia' }, ana, manha, primeiro)!
     expect(barbearia).toContain('"barbearia em Londrina"')
     expect(barbearia).toContain('os serviços, os preços nem como agendar um horário')
     expect(barbearia).not.toMatch(/dentista|convênios/)
 
     const oficina = gerarMensagem(
       { name: 'Auto Center X', city: 'Curitiba', category: 'Oficina Mecânica', website: 'https://instagram.com/x' },
+      ana,
       manha,
       primeiro
     )!
@@ -97,8 +100,21 @@ describe('gerarMensagem', () => {
   })
 
   it('varia o texto entre chamadas', () => {
-    const textos = new Set(Array.from({ length: 50 }, () => gerarMensagem(base, manha)))
+    const textos = new Set(Array.from({ length: 50 }, () => gerarMensagem(base, ana, manha)))
     expect(textos.size).toBeGreaterThan(1)
+  })
+})
+
+describe('apresentacao', () => {
+  it('usa os dados do assinante', () => {
+    expect(apresentacao({ nome: ' Ana  Souza ', empresa: 'Studio Sol' })).toBe(
+      'Me chamo Ana Souza, da Studio Sol, e trabalho com criação de sites.'
+    )
+  })
+  it('não usa o começo do e-mail como nome', () => {
+    expect(apresentacao({ nome: 'ana.souza12' })).toBe('Trabalho com criação de sites.')
+    expect(apresentacao({})).toBe('Trabalho com criação de sites.')
+    expect(apresentacao({ empresa: 'Studio Sol' })).toContain('Falo da Studio Sol')
   })
 })
 

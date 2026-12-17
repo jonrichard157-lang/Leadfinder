@@ -1,23 +1,29 @@
-'use client'
-
-import { useState } from 'react'
 import { ChevronDown } from 'lucide-react'
-import { cn } from '@/lib/utils'
 
 const FAQS = [
   {
     question: 'Como o OrbeLead encontra empresas sem website?',
     answer:
-      'A plataforma cruza dados de empresas locais e verifica a presença de um website vinculado ao negócio, sinalizando quais estabelecimentos ainda não têm presença digital própria.',
+      'A busca consulta as fichas públicas do Google Maps na cidade e no nicho que você escolher e verifica se há um site próprio cadastrado. Quem só tem Instagram, Facebook ou link de WhatsApp também conta como “sem site”.',
+  },
+  {
+    question: 'O que conta como uma busca?',
+    answer:
+      'Cada vez que você escolhe um nicho e uma cidade e clica em buscar, usa 1 busca da sua cota. Ela traz até 20 empresas. Em cidades pequenas ou com filtros muito restritos, pode trazer menos.',
   },
   {
     question: 'Preciso instalar alguma coisa?',
     answer: 'Não. O OrbeLead funciona direto no navegador, em qualquer computador ou celular.',
   },
   {
+    question: 'O OrbeLead envia as mensagens por mim?',
+    answer:
+      'Não. Quando o lead tem celular e não tem site próprio, o OrbeLead escreve a primeira mensagem e abre a conversa no WhatsApp com o texto pronto. Você revisa e decide se envia.',
+  },
+  {
     question: 'Os dados são atualizados com que frequência?',
     answer:
-      'As buscas são feitas sob demanda, então os resultados refletem as informações públicas disponíveis no momento da consulta.',
+      'As buscas são feitas na hora, então os resultados mostram o que está publicado no Google no momento da consulta.',
   },
   {
     question: 'Posso cancelar minha assinatura quando quiser?',
@@ -32,17 +38,17 @@ const FAQS = [
   {
     question: 'E se a cota do meu plano acabar antes do fim do mês?',
     answer:
-      'Você pode fazer upgrade de plano ou comprar créditos avulsos de buscas e leads. Os créditos não expiram e só são usados depois da cota do plano.',
+      'Você não é cobrado a mais. Pode esperar a cota renovar no mês seguinte, fazer upgrade de plano ou comprar créditos avulsos de buscas e leads. Os créditos não expiram e só são usados depois da cota do plano.',
   },
   {
     question: 'O plano grátis expira?',
-    answer: 'Não expira. O plano Grátis é permanente, com limite de 10 leads por mês.',
+    answer: 'Não expira. O plano Grátis é permanente, com 10 buscas e 10 leads salvos por mês.',
   },
 ]
 
+// <details> nativo: as respostas ficam no HTML (buscadores e leitores as encontram) e abrem
+// mesmo antes de o JavaScript carregar.
 export function Faq() {
-  const [openIndex, setOpenIndex] = useState<number | null>(0)
-
   return (
     <section id="faq" className="py-20">
       <div className="mx-auto max-w-3xl px-4 md:px-6">
@@ -51,32 +57,19 @@ export function Faq() {
         </h2>
 
         <div className="mt-10 divide-y divide-[var(--color-ink-100)] rounded-xl border border-[var(--color-ink-100)] bg-white">
-          {FAQS.map((faq, i) => {
-            const isOpen = openIndex === i
-            return (
-              <div key={faq.question}>
-                <button
-                  className="flex w-full items-center justify-between gap-4 px-6 py-4 text-left"
-                  onClick={() => setOpenIndex(isOpen ? null : i)}
-                  aria-expanded={isOpen}
-                >
-                  <span className="font-medium text-[var(--color-ink-900)]">{faq.question}</span>
-                  <ChevronDown
-                    size={18}
-                    className={cn(
-                      'shrink-0 text-[var(--color-ink-400)] transition-transform',
-                      isOpen && 'rotate-180'
-                    )}
-                  />
-                </button>
-                {isOpen && (
-                  <p className="px-6 pb-4 text-sm leading-relaxed text-[var(--color-ink-600)]">
-                    {faq.answer}
-                  </p>
-                )}
-              </div>
-            )
-          })}
+          {FAQS.map((faq, i) => (
+            <details key={faq.question} className="group" open={i === 0}>
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-4 px-6 py-4 [&::-webkit-details-marker]:hidden">
+                <span className="font-medium text-[var(--color-ink-900)]">{faq.question}</span>
+                <ChevronDown
+                  size={18}
+                  aria-hidden="true"
+                  className="shrink-0 text-[var(--color-ink-400)] transition-transform group-open:rotate-180"
+                />
+              </summary>
+              <p className="px-6 pb-4 text-sm leading-relaxed text-[var(--color-ink-600)]">{faq.answer}</p>
+            </details>
+          ))}
         </div>
       </div>
     </section>

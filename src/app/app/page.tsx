@@ -14,7 +14,7 @@ import type { Lead, DashboardStats } from '@/types'
 
 export default function DashboardPage() {
   const router = useRouter()
-  const { user, displayName } = useUser()
+  const { user, profile, displayName } = useUser()
   const [stats, setStats] = useState<DashboardStats>({
     leadsFound: 0,
     leadsSaved: 0,
@@ -143,6 +143,7 @@ export default function DashboardPage() {
                 <LeadCard
                   key={lead.id}
                   lead={lead}
+                  remetente={{ nome: profile?.full_name, empresa: profile?.company }}
                   onToggleSave={handleToggleSave}
                   onViewDetails={(id) => router.push(`/app/leads/${id}`)}
                 />

@@ -5,6 +5,7 @@ import { AGENT_GOOGLE_CALLS_PER_QUERY, agentAccessFor } from '@/lib/billing/cata
 import { normalizePlan, PlanSchema } from '@/lib/agent/plan'
 import { searchLocalPlaces } from '@/lib/services/search'
 import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
+import { recordGoogleRequests } from '@/lib/services/apiUsage'
 import { filterSuppressed } from '@/lib/privacy/suppression'
 import type { Lead, SearchFilters } from '@/types'
 
@@ -69,6 +70,7 @@ export async function POST(request: NextRequest) {
     //    Pula as empresas que o usuário já tem em negociação, para trazer outras.
     const funil = await getFunnelPlaceIds(supabase, user.id)
     const excludeIds = funil.emNegociacao
+    let googleRequests = 0
     const results = await Promise.allSettled(
       plan.consultas.map((q) => {
         const filters: SearchFilters = {
@@ -79,7 +81,11 @@ export async function POST(request: NextRequest) {
           minRating: plan.sinais.notaMinima,
           minReviews: plan.sinais.minAvaliacoes,
         }
-        return searchLocalPlaces(filters, { maxRequests: AGENT_GOOGLE_CALLS_PER_QUERY, excludeIds })
+        return searchLocalPlaces(filters, {
+          maxRequests: AGENT_GOOGLE_CALLS_PER_QUERY,
+          excludeIds,
+          onRequest: () => googleRequests++,
+        })
       })
     )
 
@@ -140,6 +146,7 @@ export async function POST(request: NextRequest) {
       .select('id')
       .single()
     if (searchError) console.warn('Agente: erro ao salvar o histórico:', searchError)
+    if (search) await recordGoogleRequests(admin, search.id, googleRequests)
 
     // 5. Marca os salvos (os em negociação já foram pulados na busca).
     return NextResponse.json({

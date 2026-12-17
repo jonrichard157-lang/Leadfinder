@@ -9,15 +9,15 @@ const STEPS = [
   },
   {
     icon: ListFilter,
-    title: 'Filtre quem precisa de você',
+    title: 'Veja quem não tem site',
     description:
       'Veja quais empresas não têm website, avaliação e Opportunity Score — o indicador de potencial de cada lead.',
   },
   {
     icon: Send,
-    title: 'Organize e entre em contato',
+    title: 'Chame no WhatsApp',
     description:
-      'Salve os leads mais promissores, acompanhe o status e conduza sua prospecção com uma lista sempre atualizada.',
+      'Abra a conversa com a primeira mensagem já escrita para aquele negócio. Você revisa, envia e acompanha o status de cada contato.',
   },
 ]
 

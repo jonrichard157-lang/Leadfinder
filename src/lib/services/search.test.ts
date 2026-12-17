@@ -72,15 +72,38 @@ describe('searchLocalPlaces (Google Places simulado)', () => {
     expect(leads.map((l) => l.id)).toEqual(['gp_ok'])
   })
 
-  it('nunca passa de 10 requisições ao Google por busca', async () => {
+  it('gasta no máximo 3 requisições ao Google por busca e informa cada uma', async () => {
     let n = 0
     fetchMock.mockImplementation(async () =>
       googleResponse([place(`x${n++}`, { websiteUri: 'https://site.com.br' })], 'next')
     )
 
-    const leads = await searchLocalPlaces(baseFilters)
+    const onRequest = vi.fn()
+    const leads = await searchLocalPlaces(baseFilters, { onRequest })
     expect(leads).toEqual([])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(onRequest).toHaveBeenCalledTimes(3)
+  })
+
+  it('nunca passa de 10 requisições, mesmo que peçam mais', async () => {
+    fetchMock.mockImplementation(async () =>
+      googleResponse([place(crypto.randomUUID(), { websiteUri: 'https://site.com.br' })], 'next')
+    )
+    await searchLocalPlaces(baseFilters, { maxRequests: 50 })
     expect(fetchMock).toHaveBeenCalledTimes(10)
+  })
+
+  it('vai às regiões quando a primeira página já está no funil do usuário', async () => {
+    const vistos = new Set(Array.from({ length: 20 }, (_, i) => `gp_c${i}`))
+    let r = 0
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
+      JSON.parse(String(init.body)).locationRestriction
+        ? googleResponse(Array.from({ length: 10 }, () => place(`r${r++}`)))
+        : googleResponse(Array.from({ length: 20 }, (_, i) => place(`c${i}`)), 'next')
+    )
+    const leads = await searchLocalPlaces(baseFilters, { excludeIds: vistos })
+    expect(leads).toHaveLength(20)
+    expect(fetchMock).toHaveBeenCalledTimes(3)
   })
 
   it('para ao atingir 20 resultados', async () => {
@@ -102,7 +125,7 @@ describe('searchLocalPlaces (Google Places simulado)', () => {
       return googleResponse(lote, 'next')
     })
 
-    const leads = await searchLocalPlaces(baseFilters, { excludeIds: trabalhados })
+    const leads = await searchLocalPlaces(baseFilters, { excludeIds: trabalhados, maxRequests: 10 })
     expect(leads).toHaveLength(20)
     expect(leads.some((l) => trabalhados.has(l.id))).toBe(false)
     // 1 da cidade + 4 regiões (1ª página) = 5 consultas para juntar 20 novas.
@@ -119,7 +142,7 @@ describe('searchLocalPlaces (Google Places simulado)', () => {
       return googleResponse(Array.from({ length: 3 }, () => place(`r${r++}`)), 'next')
     })
 
-    const leads = await searchLocalPlaces(baseFilters)
+    const leads = await searchLocalPlaces(baseFilters, { maxRequests: 10 })
     expect(leads).toHaveLength(20)
     expect(tokens.filter((t) => t === 'next').length).toBeGreaterThan(0)
   })

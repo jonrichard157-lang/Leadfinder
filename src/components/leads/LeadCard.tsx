@@ -12,10 +12,12 @@ import { OpportunityScore } from './OpportunityScore'
 import { StatusBadge } from './StatusBadge'
 import { linkLabel, whatsappUrl } from '@/lib/contact'
 import { cn } from '@/lib/utils'
-import { classificarSite, gerarMensagem, linkWhatsApp, normalizarTelefone } from '@/lib/mensagem'
+import { classificarSite, gerarMensagem, linkWhatsApp, normalizarTelefone, type Remetente } from '@/lib/mensagem'
 
 interface LeadCardProps {
   lead: Lead
+  /** Assinante que se apresenta na mensagem pronta. */
+  remetente: Remetente
   onToggleSave?: (id: string) => void
   onViewDetails?: (id: string) => void
   /** Chamado quando o card muda o lead (ex.: vira "contatado" ao enviar mensagem). */
@@ -24,7 +26,7 @@ interface LeadCardProps {
 
 // O card mostra só o necessário para entrar em contato; endereço, avaliações e anotações
 // ficam na página de detalhes.
-export function LeadCard({ lead, onToggleSave, onViewDetails, onLeadChange }: LeadCardProps) {
+export function LeadCard({ lead, remetente, onToggleSave, onViewDetails, onLeadChange }: LeadCardProps) {
   const whatsapp = whatsappUrl(lead.phone)
   const [mensagemTruncada, setMensagemTruncada] = useState(false)
   const [statusLocal, setStatusLocal] = useState<LeadStatus | null>(null)
@@ -35,7 +37,7 @@ export function LeadCard({ lead, onToggleSave, onViewDetails, onLeadChange }: Le
 
   // Gera no clique para sortear uma variação nova a cada abertura.
   function abrirMensagem() {
-    const texto = gerarMensagem(lead)
+    const texto = gerarMensagem(lead, remetente)
     const link = texto ? linkWhatsApp(lead.phone, texto) : null
     if (!link) return
     setMensagemTruncada(link.truncado)

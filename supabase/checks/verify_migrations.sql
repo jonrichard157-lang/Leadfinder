@@ -56,4 +56,8 @@ SELECT '008 · tabela lead_suppressions (opt-out LGPD)',
        to_regclass('public.lead_suppressions') IS NOT NULL
 UNION ALL
 SELECT '008 · função suppress_lead',
-       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'suppress_lead' AND pronamespace = 'public'::regnamespace);
+       EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'suppress_lead' AND pronamespace = 'public'::regnamespace)
+UNION ALL
+SELECT '009 · searches.google_requests (custo por conta)',
+       EXISTS (SELECT 1 FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'searches' AND column_name = 'google_requests');

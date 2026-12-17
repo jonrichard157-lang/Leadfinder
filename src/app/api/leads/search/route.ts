@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { searchLocalPlaces } from '@/lib/services/search'
 import { getFunnelPlaceIds } from '@/lib/services/funnelLeads'
+import { recordGoogleRequests } from '@/lib/services/apiUsage'
 import { filterSuppressed } from '@/lib/privacy/suppression'
 import type { SearchFilters, Lead } from '@/types'
 
@@ -57,7 +58,11 @@ export async function POST(request: NextRequest) {
     const excludeIds = funil.emNegociacao
     // Negócios que pediram para sair (opt-out LGPD) não são gravados nem exibidos.
     const admin = createAdminClient()
-    const rawLeads: Lead[] = await filterSuppressed(admin, await searchLocalPlaces(filters, { excludeIds }))
+    let googleRequests = 0
+    const rawLeads: Lead[] = await filterSuppressed(
+      admin,
+      await searchLocalPlaces(filters, { excludeIds, onRequest: () => googleRequests++ })
+    )
 
     // 2. Armazena/Atualiza em cache no Supabase (tabela `leads`) para reutilização
     const leadsToUpsert = rawLeads.map((l) => ({
@@ -96,11 +101,13 @@ export async function POST(request: NextRequest) {
 
     // 3. Registra a busca no histórico de buscas do usuário
     try {
-      await supabase.from('searches').insert({
-        user_id: user.id,
-        filters,
-        results_count: rawLeads.length,
-      })
+      const { data: search, error: searchError } = await supabase
+        .from('searches')
+        .insert({ user_id: user.id, filters, results_count: rawLeads.length })
+        .select('id')
+        .single()
+      if (searchError) console.warn('Erro ao salvar histórico de busca:', searchError)
+      if (search) await recordGoogleRequests(admin, search.id, googleRequests)
     } catch (searchHistoryErr) {
       console.warn('Erro ao salvar histórico de busca:', searchHistoryErr)
     }

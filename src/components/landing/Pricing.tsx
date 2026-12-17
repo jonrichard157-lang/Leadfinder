@@ -33,7 +33,7 @@ export function Pricing() {
             >
               {plan.highlighted && (
                 <span className="mb-3 inline-flex w-fit items-center rounded-full bg-[var(--color-signal-50)] px-2.5 py-1 text-xs font-medium text-[var(--color-signal-700)]">
-                  Mais popular
+                  Recomendado
                 </span>
               )}
               <h3 className="text-lg font-semibold text-[var(--color-ink-900)]">{plan.name}</h3>

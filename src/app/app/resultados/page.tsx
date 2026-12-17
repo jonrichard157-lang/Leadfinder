@@ -37,7 +37,7 @@ function ResultsRoute() {
 function ResultsContent({ cacheKey }: { cacheKey: string }) {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const { user, refreshProfile } = useUser()
+  const { user, profile, refreshProfile } = useUser()
 
   const location = searchParams.get('location') || 'Curitiba, PR'
   const category = searchParams.get('category') || 'Todas as categorias'
@@ -273,6 +273,7 @@ function ResultsContent({ cacheKey }: { cacheKey: string }) {
               <LeadCard
                 key={lead.id}
                 lead={lead}
+                remetente={{ nome: profile?.full_name, empresa: profile?.company }}
                 onToggleSave={handleToggleSave}
                 onViewDetails={(id) => router.push(`/app/leads/${id}`)}
               />

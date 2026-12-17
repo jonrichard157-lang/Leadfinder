@@ -35,7 +35,7 @@ function naPasta(lead: Lead, pasta: Pasta) {
 
 export default function MyLeadsPage() {
   const router = useRouter()
-  const { user } = useUser()
+  const { user, profile } = useUser()
   const [leads, setLeads] = useState<Lead[]>([])
   const [loading, setLoading] = useState(true)
   const [pasta, setPasta] = useState<Pasta>('salvos')
@@ -221,6 +221,7 @@ export default function MyLeadsPage() {
               <LeadCard
                 key={lead.id}
                 lead={lead}
+                remetente={{ nome: profile?.full_name, empresa: profile?.company }}
                 onToggleSave={handleToggleSave}
                 onLeadChange={handleLeadChange}
                 onViewDetails={(id) => router.push(`/app/leads/${id}`)}

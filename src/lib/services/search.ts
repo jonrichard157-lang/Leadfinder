@@ -77,9 +77,11 @@ function parseLocation(locationString: string): { city: string; state: string } 
 }
 
 // Cada requisição à Text Search é cobrada pelo Google (SKU Enterprise, por causa de telefone,
-// site e avaliações) e traz até 20 empresas. MAX_REQUESTS limita o custo de uma busca; só é
-// atingido quando os filtros e os leads já trabalhados descartam muitas empresas.
+// site e avaliações) e traz até 20 empresas. DEFAULT_REQUESTS limita o custo de uma busca: com
+// US$ 0,035 por requisição, 3 mantêm todos os planos acima do custo mesmo com a cota toda usada
+// (10 davam prejuízo). MAX_REQUESTS é o teto para quem passa `maxRequests`.
 const TARGET_RESULTS = 20
+const DEFAULT_REQUESTS = 3
 const MAX_REQUESTS = 10
 const FIELD_MASK = [
   'places.id',
@@ -158,7 +160,7 @@ function quadrants(center: LatLng, radiusKm: number): Rectangle[] {
  */
 export async function searchLocalPlaces(
   filters: SearchFilters,
-  options: { maxRequests?: number; excludeIds?: Set<string> } = {}
+  options: { maxRequests?: number; excludeIds?: Set<string>; onRequest?: () => void } = {}
 ): Promise<Lead[]> {
   const apiKey = process.env.GOOGLE_PLACES_API_KEY
 
@@ -196,18 +198,22 @@ export async function searchLocalPlaces(
     }
   }
 
-  const maxRequests = Math.min(options.maxRequests ?? MAX_REQUESTS, MAX_REQUESTS)
+  const maxRequests = Math.min(options.maxRequests ?? DEFAULT_REQUESTS, MAX_REQUESTS)
   const hasEnough = () => leads.length >= TARGET_RESULTS || requests >= maxRequests
 
   // 1. Busca na cidade inteira (até 3 páginas, o máximo que o Google devolve por consulta).
   const cityQuery: TextSearchQuery = { textQuery: `${categoryQuery} em ${filters.location}` }
   let pageToken: string | undefined
   for (let page = 0; page < 3 && !hasEnough(); page++) {
-    const result = await fetchTextSearchPage(apiKey, cityQuery, pageToken)
     requests++
+    options.onRequest?.()
+    const result = await fetchTextSearchPage(apiKey, cityQuery, pageToken)
     collect(result.places)
     pageToken = result.nextPageToken
     if (!pageToken) break
+    // Metade da página já está no funil do usuário: as próximas tendem a repetir. Vai às regiões.
+    const jaVistas = result.places.filter((p) => p.id && options.excludeIds?.has(`gp_${p.id}`)).length
+    if (jaVistas * 2 >= result.places.length && result.places.length > 0) break
   }
 
   // 2. O filtro "sem site", a exigência de contato e os leads já trabalhados pelo usuário
@@ -219,7 +225,10 @@ export async function searchLocalPlaces(
       latitude: median(points.map((p) => p.latitude)),
       longitude: median(points.map((p) => p.longitude)),
     }
-    let regions = quadrants(center, filters.radiusKm).map((locationRestriction) => ({
+    // Começa por uma região sorteada: o limite não cobre as quatro, e assim repetir a busca varia.
+    const areas = quadrants(center, filters.radiusKm)
+    const start = Math.floor(Math.random() * areas.length)
+    let regions = [...areas.slice(start), ...areas.slice(0, start)].map((locationRestriction) => ({
       query: { textQuery: categoryQuery, locationRestriction } as TextSearchQuery,
       pageToken: undefined as string | undefined,
     }))
@@ -227,8 +236,9 @@ export async function searchLocalPlaces(
       const next: typeof regions = []
       for (const region of regions) {
         if (hasEnough()) break
-        const result = await fetchTextSearchPage(apiKey, region.query, region.pageToken)
         requests++
+        options.onRequest?.()
+        const result = await fetchTextSearchPage(apiKey, region.query, region.pageToken)
         collect(result.places)
         if (result.nextPageToken) next.push({ ...region, pageToken: result.nextPageToken })
       }

@@ -131,7 +131,7 @@ Ponto central: o **lead** é o titular de maior risco. O telefone celular de um 
 | Base legal | Art. 7º, V |
 | Categorias de titulares | Assinantes |
 | Sensíveis? | Não |
-| Dados | `searches.filters` (nicho, cidade, filtros), `results_count`, `mode`, `intent` (JSON gerado pelo agente), datas |
+| Dados | `searches.filters` (nicho, cidade, filtros), `results_count`, `google_requests` (custo da busca), `mode`, `intent` (JSON gerado pelo agente), datas |
 | Fonte | Coletado / observado |
 | Sistemas | `public.searches` |
 | Operadores | Supabase, Vercel |

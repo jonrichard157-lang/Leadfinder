@@ -16,7 +16,23 @@ type Random = () => number
 
 export const LIMITE_TEXTO = 2000
 
-const ASSINATURA = 'Me chamo João Ricardo, sou desenvolvedor de sites aqui da região.'
+/** Quem envia: o assinante logado, nunca um nome fixo. */
+export interface Remetente {
+  nome?: string | null
+  empresa?: string | null
+}
+
+/**
+ * Apresentação do assinante. Sem nome no cadastro, o perfil guarda o começo do e-mail
+ * ("joao123"): nomes com número, @, ponto ou _ são ignorados para não ir parar na mensagem.
+ */
+export function apresentacao({ nome, empresa }: Remetente): string {
+  const n = (nome ?? '').replace(/\s+/g, ' ').trim()
+  const e = (empresa ?? '').replace(/\s+/g, ' ').trim()
+  const nomeValido = n && !/[\d@._]/.test(n)
+  if (nomeValido) return `Me chamo ${n}${e ? `, da ${e},` : ''} e trabalho com criação de sites.`
+  return e ? `Falo da ${e}, trabalhamos com criação de sites.` : 'Trabalho com criação de sites.'
+}
 
 /** Classifica um telefone brasileiro. `e164` só vem preenchido para celular. */
 export function normalizarTelefone(telefone?: string): { tipo: TipoTelefone; e164?: string } {
@@ -341,6 +357,7 @@ function saudacao(agora: Date, random: Random): string {
  */
 export function gerarMensagem(
   lead: LeadMensagem,
+  remetente: Remetente,
   agora: Date = new Date(),
   random: Random = Math.random
 ): string | null {
@@ -389,7 +406,7 @@ export function gerarMensagem(
     : 'Posso montar um modelo da página de vocês e te mostrar ainda hoje, sem compromisso. ' +
       sortear(['Quer que eu faça?', 'Quer que eu monte?', 'Faço e te mando?'], random)
 
-  return `${saudacao(agora, random)}! ${ASSINATURA}\n\n${corpo}\n\n${fecho}`
+  return `${saudacao(agora, random)}! ${apresentacao(remetente)}\n\n${corpo}\n\n${fecho}`
 }
 
 /**

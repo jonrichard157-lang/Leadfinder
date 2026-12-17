@@ -1,7 +1,7 @@
 import { ImageResponse } from 'next/og'
 
 // Imagem da prévia do link (WhatsApp, LinkedIn, Facebook, X...). Gerada no build.
-export const alt = 'OrbeLead: encontre empresas que precisam do seu serviço'
+export const alt = 'OrbeLead: encontre empresas que ainda não têm site'
 export const size = { width: 1200, height: 630 }
 export const contentType = 'image/png'
 
@@ -49,14 +49,14 @@ export default function OpengraphImage() {
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
           <div style={{ fontSize: 68, fontWeight: 700, lineHeight: 1.08, letterSpacing: -2, maxWidth: 980 }}>
-            Encontre empresas que precisam do seu serviço
+            Encontre empresas que ainda não têm site
           </div>
           <div style={{ fontSize: 32, color: '#c7d2fe', maxWidth: 960, lineHeight: 1.35 }}>
             Negócios locais sem site, com telefone e mensagem pronta para o WhatsApp.
           </div>
         </div>
 
-        <div style={{ display: 'flex', fontSize: 28, color: '#93a4d8' }}>orbelead.com.br</div>
+        <div style={{ display: 'flex', fontSize: 28, color: '#93a4d8' }}>orbelead.com</div>
       </div>
     ),
     size
